@@ -184,6 +184,10 @@ export interface Signal {
 
 // closedCache: pass one Map across a refresh so markets sharing a leaderboard (elections, politics)
 // fetch each trader's closed positions once
+// Best quality score each trader has earned in any category, kept for the server's leaderboard and profiles.
+// shortcut: in memory, so it is empty after a restart until the first refresh finishes
+export const traderScores = new Map<string, { score: number; accuracy: number; market: MarketKey }>();
+
 export async function runPipeline(
   market: MarketKey,
   limit: number,
@@ -233,6 +237,14 @@ export async function runPipeline(
   const failed = scoredResults.filter((r) => r.failed).length;
   if (failed > traders.length / 2) {
     throw new Error(`${failed}/${traders.length} closed-position fetches failed for ${market}`);
+  }
+
+  for (const r of scoredResults) {
+    if (r.failed) continue;
+    const prev = traderScores.get(r.trader.proxyWallet);
+    if (!prev || r.score.composite > prev.score) {
+      traderScores.set(r.trader.proxyWallet, { score: r.score.composite, accuracy: r.score.accuracy, market });
+    }
   }
 
   // Minimum composite score threshold (replaces hard 70% accuracy cutoff)

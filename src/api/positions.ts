@@ -1,4 +1,4 @@
-import { fetchPaged, batchedPromiseAll } from "../utils/fetch.js";
+import { fetchPaged, fetchWithRetry, batchedPromiseAll } from "../utils/fetch.js";
 
 const DATA_API = "https://data-api.polymarket.com";
 
@@ -118,9 +118,11 @@ export interface Trade {
   title: string | null;
   eventSlug: string | null;
   icon: string | null;
+  name: string | null; // the trader's display name
 }
 
 interface RawTrade {
+  name?: string | null;
   transaction_hash?: string;
   condition_id?: string;
   outcome?: string;
@@ -149,5 +151,82 @@ export async function fetchTrades(wallet: string): Promise<Trade[]> {
       title: r.title || null,
       eventSlug: r.event_slug || null,
       icon: r.icon || null,
+      name: r.name || null,
     }));
+}
+
+// ─── Trader profile and market detail ─────────────────────────────────────────
+
+// Keep at most n points, evenly spaced, always including the last
+export function thin<T>(points: T[], n: number): T[] {
+  if (points.length <= n) return points;
+  const step = (points.length - 1) / (n - 1);
+  return Array.from({ length: n }, (_, i) => points[Math.round(i * step)]);
+}
+
+interface RawPnlPoint { timestamp: number; economic_pnl?: number | null; volume?: number | null }
+
+export async function fetchTraderStats(wallet: string) {
+  const [stats, pnl] = await Promise.all([
+    fetchWithRetry<{ data: { trades?: number; biggest_win?: number; join_date?: number; all_time_pnl?: RawPnlPoint | null } | null }>(
+      `${DATA_API}/v2/user-stats?user=${wallet}`
+    ),
+    fetchWithRetry<{ data: { points?: RawPnlPoint[] } | null }>(`${DATA_API}/v2/user-pnl?user=${wallet}&interval=1m`),
+  ]);
+  const s = stats?.data;
+  return {
+    markets:    s?.trades ?? null, // Polymarket's "trades" here counts distinct markets traded
+    biggestWin: s?.biggest_win ?? null,
+    joinedAt:   s?.join_date ?? null,
+    allTimePnl: s?.all_time_pnl?.economic_pnl ?? null,
+    volume:     s?.all_time_pnl?.volume ?? null,
+    // 30 days of hourly points, thinned for a chart
+    pnl: thin((pnl?.data?.points ?? []).filter((p) => p.economic_pnl != null), 120)
+      .map((p) => ({ t: p.timestamp, v: p.economic_pnl! })),
+  };
+}
+
+interface RawToken { token_id?: string; outcome?: string; outcome_index?: number; title?: string; event_slug?: string; closed?: boolean; resolved?: boolean; final_price?: number | null }
+interface RawHolder { proxy_wallet?: string; name?: string; amount?: number; avg_price?: number; current_value?: number; total_pnl?: number; outcome_index?: number }
+
+export async function fetchMarketDetail(conditionId: string) {
+  const tokens = (await fetchPaged<RawToken>(`${DATA_API}/v2/tokens?condition=${conditionId}`, 10))
+    .filter((t) => t.token_id)
+    .sort((a, b) => (a.outcome_index ?? 0) - (b.outcome_index ?? 0));
+  if (tokens.length === 0) return null;
+
+  const [histories, holderGroups] = await Promise.all([
+    Promise.all(tokens.map((t) =>
+      fetchWithRetry<{ data: { timestamp: number; price: number }[] | null }>(
+        `${DATA_API}/v2/prices-history?token_id=${t.token_id}&interval=1m`
+      ).then((r) => thin(r?.data ?? [], 150).map((p) => ({ t: p.timestamp, v: p.price })))
+    )),
+    fetchWithRetry<{ data: { holders?: RawHolder[] }[] | null }>(
+      `${DATA_API}/v2/holders?condition=${conditionId}&include_pnl=true&limit=20`
+    ),
+  ]);
+  const holders = (holderGroups?.data ?? []).flatMap((g) => g.holders ?? []);
+
+  return {
+    conditionId,
+    title: tokens[0].title ?? null,
+    eventSlug: tokens[0].event_slug ?? null,
+    closed: !!tokens[0].closed,
+    outcomes: tokens.map((t, i) => ({
+      outcome: t.outcome ?? `Outcome ${i + 1}`,
+      resolved: !!t.resolved,
+      finalPrice: t.final_price ?? null,
+      history: histories[i],
+      holders: holders
+        .filter((h) => h.outcome_index === (t.outcome_index ?? i) && h.proxy_wallet)
+        .map((h) => ({
+          wallet: h.proxy_wallet!,
+          name: h.name || null,
+          shares: h.amount ?? 0,
+          avgPrice: h.avg_price ?? null,
+          value: h.current_value ?? null,
+          pnl: h.total_pnl ?? null,
+        })),
+    })),
+  };
 }

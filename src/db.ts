@@ -275,6 +275,21 @@ export function getMoves(sinceTs: number, minUsd: number, limit: number): Move[]
   `).all(sinceTs, minUsd, limit) as Move[];
 }
 
+export function getMovesForCondition(conditionId: string, limit: number): Move[] {
+  return db.prepare(`
+    SELECT ${MOVE_COLS} FROM whale_moves WHERE condition_id = ? ORDER BY ts DESC LIMIT ?
+  `).all(conditionId, limit) as Move[];
+}
+
+// Per signal: whales holding it at its earliest snapshot since `sinceIso` (its first one, if newer)
+export function getTraderCountsSince(sinceIso: string): Map<string, number> {
+  const rows = db.prepare(`
+    SELECT condition_id AS c, outcome AS o, trader_count AS n FROM conviction_snapshots
+    WHERE id IN (SELECT MIN(id) FROM conviction_snapshots WHERE snapshotted_at >= ? GROUP BY condition_id, outcome)
+  `).all(sinceIso) as { c: string; o: string; n: number }[];
+  return new Map(rows.map((r) => [`${r.c}::${r.o}`, r.n]));
+}
+
 const BUY  = "SUM(CASE WHEN side = 'BUY'  THEN usd ELSE 0 END)";
 const SELL = "SUM(CASE WHEN side = 'SELL' THEN usd ELSE 0 END)";
 
