@@ -3,7 +3,7 @@ import express, { type Request, type Response, type NextFunction } from "express
 import { readFileSync, statSync } from "fs";
 import { join } from "path";
 import { timingSafeEqual } from "crypto";
-import { runPipeline, traderScores, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
+import { runPipeline, bestScore, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
 import {
   fetchPositionsByWallet, fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail,
 } from "./api/positions.js";
@@ -15,6 +15,8 @@ import {
 } from "./db.js";
 import { fetchLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from "./api/leaderboard.js";
 import { resolveOutcomes, signalReturn, summarize } from "./track-record.js";
+import { enrichSignals } from "./signals.js";
+import { memo, Busy } from "./utils/fetch.js";
 
 const PORT            = Number(process.env.PORT ?? 8080);
 const API_KEY         = process.env.API_KEY ?? "";
@@ -42,8 +44,24 @@ for (const market of MARKETS) {
   }
 }
 
-// Every signal ever flagged: changes only when a refresh writes snapshots or outcomes, so read it then
+// Track record and signals with their history and 24h badges. All of it changes only when a refresh
+// writes snapshots, moves or outcomes, so build it then instead of on every request.
+// The 24h windows are therefore up to one refresh interval old.
 let tracked = getTrackedSignals();
+let enriched = new Map<MarketKey, ReturnType<typeof enrichSignals>>();
+
+function rebuild(): void {
+  tracked = getTrackedSignals();
+  const dayAgo = Date.now() - 86_400_000;
+  const ctx = {
+    tracked,
+    prices:       getPriceHistory(new Date(Date.now() - 3 * 86_400_000).toISOString()),
+    countsBefore: getTraderCountsSince(new Date(dayAgo).toISOString()),
+    moves:        getMoves(Math.floor(dayAgo / 1000), 0, 50_000),
+  };
+  enriched = new Map([...latest].map(([m, v]) => [m, enrichSignals(v.signals, ctx)]));
+}
+rebuild();
 
 let refreshing = false;
 let lastStarted = 0;
@@ -56,8 +74,8 @@ async function refreshAll(): Promise<void> {
     for (const market of MARKETS) {
       try {
         const signals = await runPipeline(market, TRADER_LIMIT, closedCache);
-        tracked = getTrackedSignals();
         latest.set(market, { updatedAt: new Date().toISOString(), signals });
+        rebuild();
       } catch (e) {
         console.error(`[refresh] ${market} failed, keeping previous signals:`, (e as Error).message);
       }
@@ -65,7 +83,7 @@ async function refreshAll(): Promise<void> {
     try {
       const n = await resolveOutcomes();
       if (n) console.log(`[track-record] ${n} signal(s) resolved`);
-      tracked = getTrackedSignals();
+      rebuild();
     } catch (e) {
       console.error("[track-record] resolution check failed:", (e as Error).message);
     }
@@ -101,41 +119,13 @@ app.get("/api/signals", (req: Request, res: Response) => {
     return;
   }
   const picked = market ? [market] : MARKETS;
-  const flagged = new Map(tracked.map((t) => [`${t.conditionId}::${t.outcome}`, t]));
-  const prices = getPriceHistory(new Date(Date.now() - 3 * 86_400_000).toISOString());
-  const dayAgo = Date.now() - 86_400_000;
-  const countsBefore = getTraderCountsSince(new Date(dayAgo).toISOString());
-  // the last 24h of trades, per market side and wallet, for the "adding" and "exiting" badges
-  const recent = new Map<string, Map<string, { buyUsd: number; sellUsd: number }>>();
-  for (const m of getMoves(Math.floor(dayAgo / 1000), 0, 50_000)) {
-    const key = `${m.conditionId}::${m.outcome}`;
-    const byWallet = recent.get(key) ?? recent.set(key, new Map()).get(key)!;
-    const w = byWallet.get(m.wallet) ?? byWallet.set(m.wallet, { buyUsd: 0, sellUsd: 0 }).get(m.wallet)!;
-    if (m.side === "BUY") w.buyUsd += m.usd; else w.sellUsd += m.usd;
-  }
   const seen = new Set<string>(); // politics/elections share a leaderboard, so markets can repeat
   const signals = picked
-    .flatMap((m) => latest.get(m)?.signals ?? [])
+    .flatMap((m) => enriched.get(m) ?? [])
     .sort((a, b) => (b.convictionScore ?? 0) - (a.convictionScore ?? 0))
     .filter((s) => {
       const key = `${s.conditionId}::${s.outcome}`;
       return !seen.has(key) && seen.add(key);
-    })
-    .map((s) => {
-      const key = `${s.conditionId}::${s.outcome}`;
-      const first = flagged.get(key);
-      const flows = recent.get(key);
-      const ofTraders = s.traders.map((t) => flows?.get(t.wallet)).filter((f) => f !== undefined);
-      return {
-        ...s,
-        firstFlaggedAt: first?.firstAt ?? null,
-        firstPrice: first?.firstPrice ?? null,
-        priceHistory: (prices.get(key) ?? []).slice(-60), // last 3 days at most
-        tradersDayAgo: countsBefore.get(key) ?? null,
-        // this signal's own whales, last 24h, on this side
-        whaleBuyUsd24h:  ofTraders.reduce((a, f) => a + f.buyUsd, 0),
-        whaleSellUsd24h: ofTraders.reduce((a, f) => a + f.sellUsd, 0),
-      };
     });
   res.json({
     updatedAt: Object.fromEntries(picked.map((m) => [m, latest.get(m)?.updatedAt ?? null])),
@@ -214,12 +204,13 @@ app.get("/api/moves", (req: Request, res: Response) => {
   res.json(getMoves(nowSec() - hours * 3600, clamp(req.query.minUsd, 0, 0, 1e9), clamp(req.query.limit, 1000, 1, 5000)));
 });
 
-// GET /api/analytics?hours=168 → where the money went
+// GET /api/analytics?hours=168&delayHours=4 → where the money went, in the window ending delayHours ago
 app.get("/api/analytics", (req: Request, res: Response) => {
   const hours = clamp(req.query.hours, 168, 1, 720);
-  const since = nowSec() - hours * 3600;
-  const flows = getFlows(since).map((f) => ({ ...f, net: f.buyUsd - f.sellUsd }));
-  const byCategory = getFlowByCategory(since);
+  const until = nowSec() - clamp(req.query.delayHours, 0, 0, 24) * 3600;
+  const since = until - hours * 3600;
+  const flows = getFlows(since, until).map((f) => ({ ...f, net: f.buyUsd - f.sellUsd }));
+  const byCategory = getFlowByCategory(since, until);
   res.json({
     hours,
     totals: {
@@ -231,8 +222,8 @@ app.get("/api/analytics", (req: Request, res: Response) => {
     byCategory,
     inflows:  flows.filter((f) => f.net > 0).sort((a, b) => b.net - a.net).slice(0, 8),
     outflows: flows.filter((f) => f.net < 0).sort((a, b) => a.net - b.net).slice(0, 8),
-    hourly:   getFlowByHour(since),
-    activity: getActivityGrid(nowSec() - 30 * 86400), // always the full 30 days kept
+    hourly:   getFlowByHour(since, until),
+    activity: getActivityGrid(until - 30 * 86400, until), // always the full 30 days kept
   });
 });
 
@@ -258,7 +249,7 @@ app.get("/api/leaderboard", async (req: Request, res: Response) => {
   try {
     const rows = (await fetchLeaderboard(100, category, period, sort)).map((r) => ({
       ...r,
-      score: traderScores.get(r.proxyWallet)?.score ?? null, // only traders our pipeline has scored
+      score: bestScore(r.proxyWallet)?.score ?? null, // only traders our pipeline has scored
     }));
     boards.set(cacheKey, { at: Date.now(), rows });
     res.json(rows);
@@ -269,20 +260,6 @@ app.get("/api/leaderboard", async (req: Request, res: Response) => {
 });
 
 // ─── Trader profiles and market pages ─────────────────────────────────────────
-
-// Five-minute memo per key; failures are not kept, so the next request retries
-function memo<T>(ttlMs: number) {
-  const hits = new Map<string, { at: number; value: Promise<T> }>();
-  return (key: string, load: () => Promise<T>): Promise<T> => {
-    const hit = hits.get(key);
-    if (hit && Date.now() - hit.at < ttlMs) return hit.value;
-    const value = load();
-    hits.set(key, { at: Date.now(), value });
-    value.catch(() => hits.delete(key));
-    if (hits.size > 2000) hits.delete(hits.keys().next().value!); // bound memory: drop the oldest
-    return value;
-  };
-}
 
 const allSignals = () => [...latest.values()].flatMap((v) => v.signals);
 
@@ -305,7 +282,7 @@ app.get("/api/traders/:wallet", async (req: Request, res: Response) => {
       return {
         wallet,
         name: trades.find((t) => t.name)?.name ?? inSignals[0]?.traders.find((t) => t.wallet.toLowerCase() === wallet)?.username ?? null,
-        score: traderScores.get(wallet) ?? null,
+        score: bestScore(wallet),
         ...stats,
         positions: positions
           .filter((p) => p.size > 0 && p.curPrice > 0 && p.curPrice < 1)
@@ -319,7 +296,7 @@ app.get("/api/traders/:wallet", async (req: Request, res: Response) => {
       };
     }));
   } catch (e) {
-    res.status(502).json({ error: (e as Error).message });
+    res.status(e instanceof Busy ? 429 : 502).json({ error: (e as Error).message });
   }
 });
 
@@ -345,7 +322,7 @@ app.get("/api/market/:conditionId", async (req: Request, res: Response) => {
         .map((s) => ({ outcome: s.outcome, market: s.market, convictionScore: s.convictionScore, traders: s.traders })),
     });
   } catch (e) {
-    res.status(502).json({ error: (e as Error).message });
+    res.status(e instanceof Busy ? 429 : 502).json({ error: (e as Error).message });
   }
 });
 

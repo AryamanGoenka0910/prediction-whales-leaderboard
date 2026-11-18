@@ -182,12 +182,24 @@ export interface Signal {
   }[];
 }
 
+export interface TraderScoreEntry { score: number; accuracy: number; market: MarketKey }
+
+// Each category's scores from its latest run, replaced whole so a trader's score can fall as well as rise.
+// shortcut: in memory, so it is empty after a restart until the first refresh finishes
+const scoresByMarket = new Map<MarketKey, Map<string, TraderScoreEntry>>();
+
+// A trader's best current score across categories, for the server's leaderboard and profiles
+export function bestScore(wallet: string): TraderScoreEntry | null {
+  let best: TraderScoreEntry | null = null;
+  for (const scores of scoresByMarket.values()) {
+    const s = scores.get(wallet);
+    if (s && (!best || s.score > best.score)) best = s;
+  }
+  return best;
+}
+
 // closedCache: pass one Map across a refresh so markets sharing a leaderboard (elections, politics)
 // fetch each trader's closed positions once
-// Best quality score each trader has earned in any category, kept for the server's leaderboard and profiles.
-// shortcut: in memory, so it is empty after a restart until the first refresh finishes
-export const traderScores = new Map<string, { score: number; accuracy: number; market: MarketKey }>();
-
 export async function runPipeline(
   market: MarketKey,
   limit: number,
@@ -239,13 +251,9 @@ export async function runPipeline(
     throw new Error(`${failed}/${traders.length} closed-position fetches failed for ${market}`);
   }
 
-  for (const r of scoredResults) {
-    if (r.failed) continue;
-    const prev = traderScores.get(r.trader.proxyWallet);
-    if (!prev || r.score.composite > prev.score) {
-      traderScores.set(r.trader.proxyWallet, { score: r.score.composite, accuracy: r.score.accuracy, market });
-    }
-  }
+  scoresByMarket.set(market, new Map(scoredResults
+    .filter((r) => !r.failed)
+    .map((r) => [r.trader.proxyWallet, { score: r.score.composite, accuracy: r.score.accuracy, market }])));
 
   // Minimum composite score threshold (replaces hard 70% accuracy cutoff)
   const MIN_COMPOSITE = 0.50;

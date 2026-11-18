@@ -45,9 +45,11 @@ The server refuses to start without `API_KEY`. For local runs with no auth: `NOD
 | `GET /api/signals` | Every market's signals, strongest first |
 | `GET /api/signals?market=crypto` | One market |
 | `GET /api/signals/:conditionId/history` | Past snapshots of one signal |
+| `GET /api/market/:conditionId` | Market detail: outcomes, price history, top holders, recent whale trades, any signals on it |
+| `GET /api/traders/:wallet` | Trader profile: stats, 30-day PnL, open positions, recent trades, signals they're in, our score |
 | `GET /api/moves?hours=&minUsd=&limit=` | Recent trades by the scored traders, newest first |
 | `GET /api/analytics?hours=` | Money in and out per market and category, hourly flow, activity by weekday and hour |
-| `GET /api/leaderboard?period=&category=&sort=` | Polymarket leaderboard: `day\|week\|month\|all`, `overall` or a market key, `pnl\|volume` |
+| `GET /api/leaderboard?period=&category=&sort=` | Polymarket leaderboard: `day\|week\|month\|all`, `overall` or a market key, `pnl\|volume`; each row has our `score` (null if unscored) |
 | `GET /api/track-record` | Every signal ever flagged with its return since, plus hit rate by market and conviction band |
 | `POST /api/waitlist` | Save an email for the Pro launch: `{email}` |
 | `GET /api/watchlist` | Watched positions with the trader's live price, size and state (`partial` = sold more than 20%) |
@@ -56,7 +58,10 @@ The server refuses to start without `API_KEY`. For local runs with no auth: `NOD
 
 Every `/api` route needs the `x-api-key` header. Keep the key on the website's server
 (a Next.js server component or route handler) so browsers never call this API directly.
-Each signal carries a `tradeUrl` to the Polymarket event. Settings are in `.env.example`.
+Each signal carries a `tradeUrl` to the Polymarket event, plus `firstFlaggedAt`, `firstPrice`, `priceHistory`,
+`tradersDayAgo` and `whaleBuyUsd24h` / `whaleSellUsd24h` (its own whales' trades on that side in the last day,
+as of the last refresh). Market and trader pages are cached 5 minutes; new lookups are capped at 30 a minute
+across both (429 beyond that) so public pages can't use up the Polymarket rate limit the refresh needs. Settings are in `.env.example`.
 
 ---
 

@@ -76,3 +76,31 @@ export async function batchedPromiseAll<T, R>(
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+// ─── Cache for public pages that fan out to Polymarket ────────────────────────
+
+// Thrown when the miss budget is spent and there is nothing stale to serve
+export class Busy extends Error {}
+
+// Cache misses across every memo: public pages pick the key, and each miss makes several Polymarket
+// calls from the same IP the refresh uses, so a crawler must not be able to spend its rate limit
+const MISSES_PER_MINUTE = 30;
+let missWindow = { start: 0, misses: 0 };
+
+// Cache per key for ttlMs, at most maxEntries; failed loads are dropped so the next request retries
+export function memo<T>(ttlMs: number, maxEntries = 500) {
+  const hits = new Map<string, { at: number; value: Promise<T> }>();
+  return (key: string, load: () => Promise<T>): Promise<T> => {
+    const hit = hits.get(key);
+    if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+    if (Date.now() - missWindow.start >= 60_000) missWindow = { start: Date.now(), misses: 0 };
+    if (missWindow.misses >= MISSES_PER_MINUTE) return hit ? hit.value : Promise.reject(new Busy("busy, try again shortly"));
+    missWindow.misses++;
+    const value = load();
+    hits.delete(key); // re-insert so Map order is age order
+    hits.set(key, { at: Date.now(), value });
+    value.catch(() => { if (hits.get(key)?.value === value) hits.delete(key); });
+    if (hits.size > maxEntries) hits.delete(hits.keys().next().value!);
+    return value;
+  };
+}
