@@ -1,0 +1,377 @@
+import "dotenv/config"; // first: db.ts and discord.ts read env at import time
+import { writeFile, mkdir } from "fs/promises";
+import { join } from "path";
+import { pathToFileURL } from "url";
+import { fetchLeaderboard, type MarketCategory } from "./api/leaderboard.js";
+import { fetchPositions, fetchClosedPositions, fetchTrades, type ClosedPosition } from "./api/positions.js";
+import { batchedPromiseAll } from "./utils/fetch.js";
+import { saveConvictionSnapshots, saveMoves, DATA_DIR, type Move } from "./db.js";
+import { alertBulkConviction } from "./utils/discord.js";
+
+// ─── Market Configs ───────────────────────────────────────────────────────────
+export type MarketKey = "mentions" | "elections" | "crypto" | "sports" | "economics" | "politics" | "finance";
+
+interface MarketConfig {
+  label: string;
+  category: MarketCategory;
+  filePrefix: string;
+  slugPatterns: string[];
+}
+
+export const MARKET_CONFIGS: Record<MarketKey, MarketConfig> = {
+  mentions: {
+    label: "Mentions",
+    category: "MENTIONS",
+    filePrefix: "mentions",
+    slugPatterns: ["what-will", "-say-", "-mention-", "say-during", "say-in-"],
+  },
+  elections: {
+    label: "Elections",
+    category: "POLITICS",
+    filePrefix: "elections",
+    slugPatterns: ["election", "presidential", "senate", "house", "governor", "primary", "vote", "ballot"],
+  },
+  crypto: {
+    label: "Crypto",
+    category: "CRYPTO",
+    filePrefix: "crypto",
+    slugPatterns: ["bitcoin", "btc", "ethereum", "eth", "crypto", "solana", "sol", "coinbase"],
+  },
+  sports: {
+    label: "Sports",
+    category: "SPORTS",
+    filePrefix: "sports",
+    slugPatterns: ["nba", "nfl", "nhl", "mlb", "ufc", "championship", "super-bowl", "world-series", "playoffs"],
+  },
+  economics: {
+    label: "Economics",
+    category: "ECONOMICS",
+    filePrefix: "economic",
+    slugPatterns: ["cpi", "inflation", "nonfarm", "payroll", "unemployment", "gdp", "fomc", "fed-rate", "interest-rate", "federal-reserve", "rate-hike", "rate-cut", "basis-points"],
+  },
+  politics: {
+    label: "Politics",
+    category: "POLITICS",
+    filePrefix: "politics",
+    slugPatterns: ["iran", "russia", "ukraine", "china", "biden", "trump", "congress", "supreme-court", "scotus", "impeachment", "midterm"],
+  },
+  finance: {
+    label: "Finance",
+    category: "FINANCE",
+    filePrefix: "finance",
+    slugPatterns: ["sp500", "s-p-500", "nasdaq", "dow-jones", "stock", "earnings", "ipo", "market-cap", "hedge-fund", "wall-street"],
+  },
+};
+
+// ─── CLI Parsing ─────────────────────────────────────────────────────────────
+
+function parseArgs(): { limit: number; market: MarketKey } {
+  const args = process.argv.slice(2);
+  let limit = 100;
+  let market: MarketKey = "mentions";
+
+  for (const arg of args) {
+    const [key, val] = arg.split("=");
+
+    if (key === "--limit" && val) {
+      const parsed = parseInt(val, 10);
+      if (!isNaN(parsed) && parsed > 0) limit = parsed;
+    }
+
+    if (key === "--market" && val) {
+      const lower = val.toLowerCase() as MarketKey;
+      if (lower in MARKET_CONFIGS) {
+        market = lower;
+      } else {
+        console.error(`[error] Unknown market: "${val}". Valid options: ${Object.keys(MARKET_CONFIGS).join(", ")}`);
+        process.exit(1);
+      }
+    }
+  }
+
+  return { limit, market };
+}
+
+// ─── Smarter Trader Scoring ──────────────────────────────────────────────────
+//
+// Composite score (0–1) from three signals:
+//   40%  Recency-weighted accuracy   (recent wins weighted more via 0.95^i decay)
+//   35%  PnL quality                 (avg_win / (avg_win + avg_loss))
+//   25%  Domain expertise            (% of closed trades in the target market domain)
+
+interface TraderScore {
+  accuracy:        number;  // raw win rate
+  recencyAccuracy: number;  // recency-weighted win rate
+  pnlQuality:      number;  // profit factor ratio (0-1)
+  domainExpertise: number;  // % of trades in target domain
+  composite:       number;  // final weighted score
+}
+
+function calculateTraderScore(
+  closedPositions: ClosedPosition[],
+  slugPatterns: string[]
+): TraderScore {
+  if (closedPositions.length === 0) {
+    return { accuracy: 0, recencyAccuracy: 0, pnlQuality: 0.5, domainExpertise: 0, composite: 0 };
+  }
+
+  // Sort most-recent first (undefined endDate goes to back)
+  const sorted = [...closedPositions].sort((a, b) => {
+    const ta = a.endDate ? new Date(a.endDate).getTime() : 0;
+    const tb = b.endDate ? new Date(b.endDate).getTime() : 0;
+    return tb - ta;
+  });
+
+  // 1. Raw + recency-weighted accuracy (exponential decay 0.95^i)
+  const DECAY = 0.95;
+  let weightedWins = 0, totalWeight = 0, totalWins = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const w   = Math.pow(DECAY, i);
+    const win = sorted[i].realizedPnl > 0;
+    if (win) { weightedWins += w; totalWins++; }
+    totalWeight += w;
+  }
+  const accuracy        = totalWins / sorted.length;
+  const recencyAccuracy = totalWeight > 0 ? weightedWins / totalWeight : 0;
+
+  // 2. PnL quality: avg_win / (avg_win + avg_loss), normalised to 0–1
+  const wins   = sorted.filter((p) => p.realizedPnl > 0);
+  const losses = sorted.filter((p) => p.realizedPnl < 0);
+  let pnlQuality = 0.5;
+  if (wins.length > 0 && losses.length > 0) {
+    const avgWin  = wins.reduce((s, p) => s + p.realizedPnl, 0) / wins.length;
+    const avgLoss = Math.abs(losses.reduce((s, p) => s + p.realizedPnl, 0) / losses.length);
+    pnlQuality = avgWin / (avgWin + avgLoss);
+  } else if (wins.length > 0) {
+    pnlQuality = 1.0;
+  } else if (losses.length > 0) {
+    pnlQuality = 0.0;
+  }
+
+  // 3. Domain expertise: fraction of trades whose slug matches target market
+  const domainTrades = sorted.filter(
+    (p) => p.slug && slugPatterns.some((pat) => p.slug!.includes(pat))
+  ).length;
+  const domainExpertise = domainTrades / sorted.length;
+
+  const composite = 0.40 * recencyAccuracy + 0.35 * pnlQuality + 0.25 * domainExpertise;
+
+  return { accuracy, recencyAccuracy, pnlQuality, domainExpertise, composite };
+}
+
+// ─── Main ─────────────────────────────────────────────────────────────────────
+
+export interface Signal {
+  market: MarketKey;
+  conditionId: string;
+  title: string;
+  outcome: string;
+  curPrice: number;
+  eventSlug: string | null;
+  icon: string | null;
+  endDate: string | null;
+  tradeUrl: string | null;
+  convictionScore: number;
+  traders: {
+    rank: number; username: string | null; wallet: string;
+    pnl: number; accuracy: number; compositeScore: number;
+    avgPrice: number; size: number;
+  }[];
+}
+
+export async function runPipeline(market: MarketKey, limit: number): Promise<Signal[]> {
+  const config = MARKET_CONFIGS[market];
+
+  console.log("╔════════════════════════════════════════════════╗");
+  console.log(`║  Polymarket ${config.label.padEnd(8)} Leaderboard Pipeline  ║`);
+  console.log("╚════════════════════════════════════════════════╝");
+  console.log(`  Market  : ${config.label}`);
+  console.log(`  Limit   : ${limit}`);
+  console.log("");
+
+  // 1. Fetch leaderboard
+  const traders = await fetchLeaderboard(limit, config.category);
+  if (traders.length === 0) {
+    throw new Error(`No leaderboard entries returned for ${market}`);
+  }
+
+  const withUsername = traders.filter((t) => t.userName).length;
+  const totalPnl     = traders.reduce((s, t) => s + t.pnl, 0);
+  console.log("\n─── Leaderboard Summary ────────────────────────");
+  console.log(`  Traders fetched  : ${traders.length}`);
+  console.log(`  With username    : ${withUsername}`);
+  console.log(`  Total PnL        : $${totalPnl.toLocaleString("en-US", { maximumFractionDigits: 2 })}`);
+
+  // 2. Score each trader (recency-accuracy + PnL quality + domain expertise)
+  console.log(`\n[scoring] Evaluating traders...`);
+
+  const scoredResults = await batchedPromiseAll(
+    traders,
+    async (trader) => {
+      const closed = await fetchClosedPositions(trader.proxyWallet);
+      const score  = calculateTraderScore(closed, config.slugPatterns);
+      return { trader, score, closedCount: closed.length };
+    },
+    5,
+    300
+  );
+
+  // Minimum composite score threshold (replaces hard 70% accuracy cutoff)
+  const MIN_COMPOSITE = 0.50;
+  const qualifiedTraders = scoredResults.filter((r) => r.score.composite >= MIN_COMPOSITE);
+
+  console.log(`  → ${qualifiedTraders.length}/${traders.length} traders passed composite score ≥ ${MIN_COMPOSITE}`);
+  if (qualifiedTraders.length > 0) {
+    const avg = qualifiedTraders.reduce((s, r) => s + r.score.composite, 0) / qualifiedTraders.length;
+    console.log(`  → Avg composite score: ${avg.toFixed(3)}`);
+  }
+
+  // 3. Fetch current positions for qualified traders
+  console.log(`\n[positions] Fetching positions for ${qualifiedTraders.length} qualified traders...`);
+
+  const moves: Move[] = [];
+  const positionResults = await batchedPromiseAll(
+    qualifiedTraders,
+    async ({ trader, score }) => {
+      const [positions, trades] = await Promise.all([
+        fetchPositions(trader.proxyWallet),
+        fetchTrades(trader.proxyWallet).catch(() => []), // the feed is secondary: never fail a signal run over it
+      ]);
+      for (const t of trades) {
+        moves.push({ ...t, usd: t.size * t.price, username: trader.userName, market });
+      }
+      const now = Date.now();
+      const filtered = positions.filter(
+        (p) =>
+          p.eventSlug &&
+          config.slugPatterns.some((pat) => p.eventSlug!.includes(pat)) &&
+          p.curPrice > 0 &&
+          p.curPrice < 0.90 &&
+          p.size > 0 &&
+          (p.endDate === null || new Date(p.endDate).getTime() > now)
+      );
+      return {
+        rank:           trader.rank,
+        wallet:         trader.proxyWallet,
+        username:       trader.userName,
+        accuracy:       parseFloat((score.accuracy * 100).toFixed(1)),
+        compositeScore: parseFloat(score.composite.toFixed(4)),
+        pnlQuality:     parseFloat(score.pnlQuality.toFixed(4)),
+        domainExpertise:parseFloat(score.domainExpertise.toFixed(4)),
+        pnl:            trader.pnl,
+        positions:      filtered,
+      };
+    },
+    5,
+    300
+  );
+
+  const totalPositions = positionResults.reduce((s, r) => s + r.positions.length, 0);
+  console.log(`  → ${totalPositions} positions (curPrice < $0.90) across ${qualifiedTraders.length} traders`);
+
+  // 4. High-conviction: 3+ traders same side, ranked by sum of composite scores
+  const conviction: Record<string, Omit<Signal, "convictionScore">> = {};
+
+  for (const result of positionResults) {
+    for (const pos of result.positions) {
+      const key = `${pos.conditionId}::${pos.outcome}`;
+      if (!conviction[key]) {
+        conviction[key] = {
+          conditionId: pos.conditionId,
+          title:       pos.title ?? pos.eventSlug ?? "Unknown",
+          outcome:     pos.outcome,
+          curPrice:    pos.curPrice,
+          eventSlug:   pos.eventSlug,
+          icon:        pos.icon,
+          endDate:     pos.endDate,
+          tradeUrl:    pos.eventSlug ? `https://polymarket.com/event/${pos.eventSlug}` : null,
+          market,
+          traders:     [],
+        };
+      }
+      conviction[key].traders.push({
+        rank:          result.rank,
+        username:      result.username,
+        wallet:        result.wallet,
+        pnl:           result.pnl,
+        accuracy:      result.accuracy,
+        compositeScore:result.compositeScore,
+        avgPrice:      pos.avgPrice,
+        size:          pos.size,
+      });
+    }
+  }
+
+  // Noise floor: three lottery tickets are not a signal
+  const MIN_PRICE = 0.05;
+  const MIN_WHALE_CAPITAL = 1000; // USD, combined current value of the traders' positions
+
+  const hotMarkets = Object.values(conviction)
+    .filter((m) =>
+      m.traders.length > 2 &&
+      m.curPrice >= MIN_PRICE &&
+      m.traders.reduce((s, t) => s + t.size, 0) * m.curPrice >= MIN_WHALE_CAPITAL
+    )
+    .map((m) => ({
+      ...m,
+      convictionScore: parseFloat(
+        m.traders.reduce((s, t) => s + t.compositeScore, 0).toFixed(3)
+      ),
+    }))
+    .sort((a, b) => b.convictionScore - a.convictionScore);
+
+  // 5. Persist results
+  await mkdir(DATA_DIR, { recursive: true });
+  const convictionPath = join(DATA_DIR, `high_conviction_${config.filePrefix}.json`);
+  await writeFile(convictionPath, JSON.stringify(hotMarkets, null, 2), "utf-8");
+
+  // Save snapshots to SQLite
+  try {
+    saveMoves(moves);
+    saveConvictionSnapshots(hotMarkets, market);
+  } catch (e) {
+    console.warn("[db] Could not save snapshots:", (e as Error).message);
+  }
+
+  // 6. Print summary
+  console.log(`\n─── High Conviction Markets (3+ traders, sorted by score) ─────`);
+  if (hotMarkets.length === 0) {
+    console.log("  None found.");
+  } else {
+    for (const m of hotMarkets) {
+      console.log(
+        `\n  [${m.traders.length} traders | score ${m.convictionScore.toFixed(2)}] ${m.title} → ${m.outcome} @ $${m.curPrice.toFixed(3)}`
+      );
+      for (const t of m.traders) {
+        console.log(
+          `    #${t.rank} ${(t.username ?? "anon").padEnd(16)} | composite ${t.compositeScore.toFixed(3)} | PnL $${t.pnl.toLocaleString()} | raw acc ${t.accuracy}%`
+        );
+      }
+    }
+  }
+  console.log(`\n✓ Conviction saved: ${convictionPath}`);
+
+  return hotMarkets;
+}
+
+// CLI entry — skipped when server.ts imports this module
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { limit, market } = parseArgs();
+  runPipeline(market, limit)
+    .then((hotMarkets) =>
+      alertBulkConviction(
+        hotMarkets.map((m) => ({
+          title:           m.title,
+          outcome:         m.outcome,
+          curPrice:        m.curPrice,
+          traders:         m.traders.length,
+          convictionScore: m.convictionScore,
+        })),
+        MARKET_CONFIGS[market].label
+      )
+    )
+    .catch((err) => {
+      console.error("[fatal]", err);
+      process.exit(1);
+    });
+}

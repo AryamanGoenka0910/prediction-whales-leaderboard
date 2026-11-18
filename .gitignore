@@ -1,0 +1,9 @@
+node_modules/
+dist/
+# runtime data: SQLite (includes waitlist emails) and generated signal files
+data/
+.env
+.env.*
+!.env.example
+.DS_Store
+.claude/settings.local.json
