@@ -39,9 +39,11 @@ for (const market of MARKETS) {
 }
 
 let refreshing = false;
+let lastStarted = 0;
 async function refreshAll(): Promise<void> {
   if (refreshing) return; // a slow run must not overlap the next tick
   refreshing = true;
+  lastStarted = Date.now();
   try {
     for (const market of MARKETS) {
       try {
@@ -255,5 +257,9 @@ app.get("/api/markets", (_req: Request, res: Response) => {
 app.listen(PORT, () => {
   console.log(`Signals API on :${PORT} — refresh every ${REFRESH_MINUTES} min, auth ${API_KEY ? "on" : "OFF (dev)"}`);
   refreshAll();
-  setInterval(refreshAll, REFRESH_MINUTES * 60_000);
+  // Check the wall clock every minute rather than one long interval: Node timers stop
+  // counting while the machine sleeps, which left data a day stale on a laptop.
+  setInterval(() => {
+    if (Date.now() - lastStarted >= REFRESH_MINUTES * 60_000) refreshAll();
+  }, 60_000);
 });
