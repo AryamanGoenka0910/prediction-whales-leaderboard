@@ -4,10 +4,10 @@ import { readFileSync, statSync } from "fs";
 import { join } from "path";
 import { timingSafeEqual } from "crypto";
 import { runPipeline, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
-import { fetchPositions } from "./api/positions.js";
+import { fetchPositionsByWallet } from "./api/positions.js";
 import {
   getConvictionHistory, getWatchlist, addToWatchlist, removeFromWatchlist, DATA_DIR,
-  getTrackedSignals, addToWaitlist,
+  getTrackedSignals, addToWaitlist, positionState,
   getMoves, getFlows, getFlowByCategory, getFlowByHour, getActivityGrid, getPriceHistory,
 } from "./db.js";
 import { fetchLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from "./api/leaderboard.js";
@@ -20,8 +20,9 @@ const TRADER_LIMIT    = Number(process.env.TRADER_LIMIT ?? 100);
 const MARKETS         = Object.keys(MARKET_CONFIGS) as MarketKey[];
 
 // Signals are not a public API yet: only the website's server holds the key.
-if (!API_KEY && process.env.NODE_ENV === "production") {
-  throw new Error("API_KEY must be set in production");
+// Fail closed: running without a key needs an explicit NODE_ENV=development.
+if (!API_KEY && process.env.NODE_ENV !== "development") {
+  throw new Error("API_KEY must be set (or NODE_ENV=development for local runs without auth)");
 }
 
 // ─── Latest signals, in memory (seeded from the last run's files) ─────────────
@@ -38,6 +39,9 @@ for (const market of MARKETS) {
   }
 }
 
+// Every signal ever flagged: changes only when a refresh writes snapshots or outcomes, so read it then
+let tracked = getTrackedSignals();
+
 let refreshing = false;
 let lastStarted = 0;
 async function refreshAll(): Promise<void> {
@@ -45,9 +49,11 @@ async function refreshAll(): Promise<void> {
   refreshing = true;
   lastStarted = Date.now();
   try {
+    const closedCache = new Map(); // one closed-positions fetch per trader per refresh
     for (const market of MARKETS) {
       try {
-        const signals = await runPipeline(market, TRADER_LIMIT);
+        const signals = await runPipeline(market, TRADER_LIMIT, closedCache);
+        tracked = getTrackedSignals();
         latest.set(market, { updatedAt: new Date().toISOString(), signals });
       } catch (e) {
         console.error(`[refresh] ${market} failed, keeping previous signals:`, (e as Error).message);
@@ -56,6 +62,7 @@ async function refreshAll(): Promise<void> {
     try {
       const n = await resolveOutcomes();
       if (n) console.log(`[track-record] ${n} signal(s) resolved`);
+      tracked = getTrackedSignals();
     } catch (e) {
       console.error("[track-record] resolution check failed:", (e as Error).message);
     }
@@ -91,7 +98,7 @@ app.get("/api/signals", (req: Request, res: Response) => {
     return;
   }
   const picked = market ? [market] : MARKETS;
-  const flagged = new Map(getTrackedSignals().map((t) => [`${t.conditionId}::${t.outcome}`, t]));
+  const flagged = new Map(tracked.map((t) => [`${t.conditionId}::${t.outcome}`, t]));
   const prices = getPriceHistory(new Date(Date.now() - 3 * 86_400_000).toISOString());
   const seen = new Set<string>(); // politics/elections share a leaderboard, so markets can repeat
   const signals = picked
@@ -124,27 +131,29 @@ app.get("/api/signals/:conditionId/history", (req: Request, res: Response) => {
 
 // Each entry with the tracked trader's live price, size and open/partial/closed state
 app.get("/api/watchlist", async (_req: Request, res: Response) => {
-  const enriched = await Promise.all(
-    getWatchlist().map(async (entry) => {
-      try {
-        const pos         = (await fetchPositions(entry.wallet)).find((p) => p.conditionId === entry.conditionId);
-        const currentSize = pos?.size ?? 0;
-        const state = currentSize === 0 ? "closed"
-          : (entry.sizeAtFlag > 0 && currentSize < entry.sizeAtFlag) ? "partial"
-          : "open";
-        return { ...entry, currentPrice: pos?.curPrice ?? null, currentSize, state };
-      } catch {
-        return { ...entry, currentPrice: null, currentSize: null, state: null };
-      }
-    })
-  );
-  res.json(enriched);
+  const watchlist = getWatchlist();
+  const byWallet = await fetchPositionsByWallet(watchlist.map((e) => e.wallet));
+  res.json(watchlist.map((entry) => {
+    const positions = byWallet.get(entry.wallet);
+    if (!positions) return { ...entry, currentPrice: null, currentSize: null, state: null };
+    const pos = positions.find((p) => p.conditionId === entry.conditionId && p.outcome === entry.outcome);
+    const currentSize = pos?.size ?? 0;
+    return { ...entry, currentPrice: pos?.curPrice ?? null, currentSize, state: positionState(entry.sizeAtFlag, currentSize) };
+  }));
 });
+
+const WALLET = /^0x[0-9a-fA-F]{40}$/;
+const positive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
 
 app.post("/api/watchlist", (req: Request, res: Response) => {
   const b = req.body ?? {};
-  if (typeof b.conditionId !== "string" || typeof b.wallet !== "string" || typeof b.outcome !== "string") {
-    res.status(400).json({ error: "conditionId, wallet and outcome are required strings" });
+  if (typeof b.conditionId !== "string" || typeof b.outcome !== "string" || typeof b.wallet !== "string" || !WALLET.test(b.wallet)) {
+    res.status(400).json({ error: "conditionId and outcome must be strings, wallet a 0x address" });
+    return;
+  }
+  // the monitor measures moves against these, so a missing value would alert on every poll
+  if (!positive(b.entryPrice) || !positive(b.sizeAtFlag)) {
+    res.status(400).json({ error: "entryPrice and sizeAtFlag must be numbers above 0" });
     return;
   }
   const added = addToWatchlist({
@@ -153,17 +162,22 @@ app.post("/api/watchlist", (req: Request, res: Response) => {
     outcome:     b.outcome,
     username:    typeof b.username === "string" ? b.username : null,
     title:       typeof b.title === "string" ? b.title : null,
-    entryPrice:  Number(b.entryPrice) || 0,
-    sizeAtFlag:  Number(b.sizeAtFlag) || 0,
+    entryPrice:  b.entryPrice,
+    sizeAtFlag:  b.sizeAtFlag,
     marketFile:  typeof b.market === "string" ? b.market : "unknown",
     flaggedAt:   new Date().toISOString(),
   });
   res.json({ ok: true, added });
 });
 
+// DELETE /api/watchlist/:conditionId?wallet=0x…&outcome=Yes
 app.delete("/api/watchlist/:conditionId", (req: Request, res: Response) => {
-  removeFromWatchlist(req.params.conditionId);
-  res.json({ ok: true });
+  const { wallet, outcome } = req.query;
+  if (typeof wallet !== "string" || typeof outcome !== "string") {
+    res.status(400).json({ error: "wallet and outcome query parameters are required" });
+    return;
+  }
+  res.json({ ok: true, removed: removeFromWatchlist(req.params.conditionId, wallet, outcome) });
 });
 
 // ─── Whale moves, analytics, leaderboard ──────────────────────────────────────
@@ -233,10 +247,9 @@ app.get("/api/leaderboard", async (req: Request, res: Response) => {
 
 // Every signal ever flagged, with how it has done since
 app.get("/api/track-record", (_req: Request, res: Response) => {
-  const rows = getTrackedSignals();
   res.json({
-    ...summarize(rows),
-    signals: rows.slice(0, 500).map((s) => ({ ...s, return: signalReturn(s) })),
+    ...summarize(tracked),
+    signals: tracked.slice(0, 500).map((s) => ({ ...s, return: signalReturn(s) })),
   });
 });
 

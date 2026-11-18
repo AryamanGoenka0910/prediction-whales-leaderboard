@@ -13,6 +13,7 @@ interface RawToken {
 export async function resolveOutcomes(): Promise<number> {
   const open = getTrackedSignals().filter((s) => s.finalPrice === null);
   const conditions = [...new Set(open.map((s) => s.conditionId))];
+  const openKeys = new Set(open.map((s) => `${s.conditionId}::${s.outcome}`));
   let resolved = 0;
 
   // the tokens route takes at most 20 conditions per call
@@ -21,7 +22,7 @@ export async function resolveOutcomes(): Promise<number> {
     const tokens = await fetchPaged<RawToken>(url, 1000);
     for (const t of tokens) {
       if (!t.resolved || t.final_price == null || !t.condition_id || !t.outcome) continue;
-      if (!open.some((s) => s.conditionId === t.condition_id && s.outcome === t.outcome)) continue;
+      if (!openKeys.has(`${t.condition_id}::${t.outcome}`)) continue;
       saveOutcome(t.condition_id, t.outcome, Number(t.final_price));
       resolved++;
     }

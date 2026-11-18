@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { existsSync, mkdirSync, readFileSync } from "fs";
+import { mkdirSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -18,7 +18,7 @@ db.pragma("foreign_keys = ON");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS watchlist (
-    condition_id  TEXT PRIMARY KEY,
+    condition_id  TEXT NOT NULL,
     wallet        TEXT NOT NULL,
     username      TEXT,
     title         TEXT,
@@ -26,7 +26,8 @@ db.exec(`
     entry_price   REAL NOT NULL,
     size_at_flag  REAL NOT NULL,
     flagged_at    TEXT NOT NULL,
-    market_file   TEXT NOT NULL
+    market_file   TEXT NOT NULL,
+    PRIMARY KEY (condition_id, wallet, outcome)
   );
 
   CREATE TABLE IF NOT EXISTS conviction_snapshots (
@@ -43,19 +44,6 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_snapshots_cid
     ON conviction_snapshots(condition_id, snapshotted_at);
-
-  CREATE TABLE IF NOT EXISTS position_history (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    condition_id TEXT NOT NULL,
-    wallet       TEXT NOT NULL,
-    cur_price    REAL,
-    cur_size     REAL,
-    state        TEXT,
-    recorded_at  TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_history_cid
-    ON position_history(condition_id, recorded_at);
 
   CREATE TABLE IF NOT EXISTS signal_outcomes (
     condition_id TEXT NOT NULL,
@@ -91,33 +79,26 @@ db.exec(`
   );
 `);
 
-// ─── One-time migration from watchlist.json ───────────────────────────────────
-
-const rowCount = (db.prepare("SELECT COUNT(*) as n FROM watchlist").get() as { n: number }).n;
-if (rowCount === 0) {
-  const legacyPath = join(DATA_DIR, "watchlist.json");
-  if (existsSync(legacyPath)) {
-    try {
-      const items = JSON.parse(readFileSync(legacyPath, "utf-8")) as Record<string, unknown>[];
-      const ins = db.prepare(`
-        INSERT OR IGNORE INTO watchlist
-          (condition_id, wallet, username, title, outcome, entry_price, size_at_flag, flagged_at, market_file)
-        VALUES (?,?,?,?,?,?,?,?,?)
-      `);
-      db.transaction((rows: typeof items) => {
-        for (const r of rows) {
-          ins.run(
-            r["conditionId"], r["wallet"], r["username"] ?? null, r["title"] ?? null,
-            r["outcome"], r["entryPrice"], r["sizeAtFlag"], r["flaggedAt"], r["marketFile"] ?? "unknown"
-          );
-        }
-      })(items);
-      console.log(`[db] Migrated ${items.length} entries from watchlist.json`);
-    } catch (e) {
-      console.warn("[db] watchlist.json migration failed:", (e as Error).message);
-    }
-  }
+// Older databases keyed the watchlist on condition_id alone: rebuild with the
+// (condition_id, wallet, outcome) key so several traders on one market can be watched.
+const watchPk = (db.pragma("table_info(watchlist)") as { name: string; pk: number }[]).filter((c) => c.pk > 0);
+if (watchPk.length === 1) {
+  db.transaction(() => {
+    db.exec(`
+      ALTER TABLE watchlist RENAME TO watchlist_old;
+      CREATE TABLE watchlist (
+        condition_id TEXT NOT NULL, wallet TEXT NOT NULL, username TEXT, title TEXT, outcome TEXT NOT NULL,
+        entry_price REAL NOT NULL, size_at_flag REAL NOT NULL, flagged_at TEXT NOT NULL, market_file TEXT NOT NULL,
+        PRIMARY KEY (condition_id, wallet, outcome)
+      );
+      INSERT INTO watchlist SELECT condition_id, wallet, username, title, outcome,
+        entry_price, size_at_flag, flagged_at, market_file FROM watchlist_old;
+      DROP TABLE watchlist_old;
+    `);
+  })();
+  console.log("[db] Rebuilt watchlist with a per-trader key");
 }
+db.exec("DROP TABLE IF EXISTS position_history"); // was written by the monitor, never read
 
 // ─── Watchlist ────────────────────────────────────────────────────────────────
 
@@ -148,21 +129,27 @@ export function getWatchlist(): WatchEntry[] {
 }
 
 export function addToWatchlist(entry: WatchEntry): boolean {
-  const exists = db.prepare("SELECT 1 FROM watchlist WHERE condition_id = ?").get(entry.conditionId);
-  if (exists) return false;
-  db.prepare(`
-    INSERT INTO watchlist
+  return db.prepare(`
+    INSERT OR IGNORE INTO watchlist
       (condition_id, wallet, username, title, outcome, entry_price, size_at_flag, flagged_at, market_file)
     VALUES (?,?,?,?,?,?,?,?,?)
   `).run(
     entry.conditionId, entry.wallet, entry.username, entry.title,
     entry.outcome, entry.entryPrice, entry.sizeAtFlag, entry.flaggedAt, entry.marketFile
-  );
-  return true;
+  ).changes > 0;
 }
 
-export function removeFromWatchlist(conditionId: string): void {
-  db.prepare("DELETE FROM watchlist WHERE condition_id = ?").run(conditionId);
+export function removeFromWatchlist(conditionId: string, wallet: string, outcome: string): boolean {
+  return db.prepare("DELETE FROM watchlist WHERE condition_id = ? AND wallet = ? AND outcome = ?")
+    .run(conditionId, wallet, outcome).changes > 0;
+}
+
+export type PositionState = "open" | "partial" | "closed";
+
+// One rule for the API and the monitor: "partial" once the trader has sold more than 20% of the flagged size
+export function positionState(sizeAtFlag: number, currentSize: number): PositionState {
+  if (currentSize <= 0) return "closed";
+  return sizeAtFlag > 0 && (sizeAtFlag - currentSize) / sizeAtFlag > 0.2 ? "partial" : "open";
 }
 
 // ─── Conviction Snapshots ─────────────────────────────────────────────────────
@@ -348,19 +335,4 @@ export function getPriceHistory(sinceIso: string): Map<string, number[]> {
 
 export function addToWaitlist(email: string): void {
   db.prepare("INSERT OR IGNORE INTO waitlist (email, created_at) VALUES (?,?)").run(email, new Date().toISOString());
-}
-
-// ─── Position History ─────────────────────────────────────────────────────────
-
-export function recordPositionState(
-  conditionId: string,
-  wallet:      string,
-  curPrice:    number | null,
-  curSize:     number | null,
-  state:       string
-): void {
-  db.prepare(`
-    INSERT INTO position_history (condition_id, wallet, cur_price, cur_size, state, recorded_at)
-    VALUES (?,?,?,?,?,?)
-  `).run(conditionId, wallet, curPrice, curSize, state, new Date().toISOString());
 }

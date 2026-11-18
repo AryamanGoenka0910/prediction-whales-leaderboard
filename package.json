@@ -8,7 +8,7 @@
     "monitor": "tsx src/monitor.ts",
     "build": "tsc",
     "serve": "tsx src/server.ts",
-    "test": "tsx --test src/utils/fetch.test.ts src/track-record.test.ts src/moves.test.ts"
+    "test": "tsx --test src/utils/fetch.test.ts src/track-record.test.ts src/moves.test.ts src/main.test.ts src/watchlist.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "^11.0.0",

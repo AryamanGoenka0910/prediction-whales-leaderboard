@@ -1,4 +1,4 @@
-import { fetchPaged } from "../utils/fetch.js";
+import { fetchPaged, batchedPromiseAll } from "../utils/fetch.js";
 
 const DATA_API = "https://data-api.polymarket.com";
 
@@ -58,22 +58,25 @@ export interface ClosedPosition {
 
 export async function fetchClosedPositions(wallet: string): Promise<ClosedPosition[]> {
   const url = `${DATA_API}/v2/positions?user=${wallet}&status=CLOSED&limit=50&sortBy=TIMESTAMP&sortDirection=DESC`;
-  try {
-    const raw = await fetchPaged<RawPosition>(url, 50);
-    return raw.map((r): ClosedPosition => ({
-      proxyWallet: r.proxy_wallet ?? wallet,
-      conditionId: r.condition_id ?? "",
-      realizedPnl: Number(r.realized_pnl ?? 0),
-      size: Number(r.current_size ?? 0),
-      outcome: r.outcome ?? "Unknown",
-      title: r.title ?? null,
-      slug: r.slug ?? null,
-      // v2 end_date is the market's date, not when the trader closed; scoring wants recency of the close
-      endDate: r.last_event_at ? new Date(r.last_event_at * 1000).toISOString() : r.end_date ?? null,
-    }));
-  } catch {
-    return [];
-  }
+  const raw = await fetchPaged<RawPosition>(url, 50);
+  return raw.map((r): ClosedPosition => ({
+    proxyWallet: r.proxy_wallet ?? wallet,
+    conditionId: r.condition_id ?? "",
+    realizedPnl: Number(r.realized_pnl ?? 0),
+    size: Number(r.current_size ?? 0),
+    outcome: r.outcome ?? "Unknown",
+    title: r.title ?? null,
+    slug: r.slug ?? null,
+    // v2 end_date is the market's date, not when the trader closed; scoring wants recency of the close
+    endDate: r.last_event_at ? new Date(r.last_event_at * 1000).toISOString() : r.end_date ?? null,
+  }));
+}
+
+// Open positions for each distinct wallet, a few at a time; null where the fetch failed
+export async function fetchPositionsByWallet(wallets: string[]): Promise<Map<string, Position[] | null>> {
+  const unique = [...new Set(wallets)];
+  const lists = await batchedPromiseAll(unique, (w) => fetchPositions(w).catch(() => null), 5, 200);
+  return new Map(unique.map((w, i) => [w, lists[i]]));
 }
 
 export async function fetchPositions(wallet: string): Promise<Position[]> {

@@ -1,7 +1,11 @@
 import "dotenv/config";
-import { fetchPositions } from "./api/positions.js";
-import { getWatchlist, recordPositionState } from "./db.js";
+import { fetchPositionsByWallet } from "./api/positions.js";
+import { getWatchlist, positionState } from "./db.js";
 import { alertPositionExit, alertPositionReduced, alertPriceMove } from "./utils/discord.js";
+
+// Last alert sent per watched position, so each change alerts once rather than every poll.
+// shortcut: in memory, so a restart re-sends one alert per position already exited or moved; persist it if that gets noisy
+const lastAlert = new Map<string, string>();
 
 function parseInterval(): number {
   const arg = process.argv.find((a) => a.startsWith("--interval="));
@@ -29,42 +33,49 @@ async function poll(): Promise<void> {
     return;
   }
 
-  for (const entry of watchlist) {
-    const positions = await fetchPositions(entry.wallet);
-    const pos = positions.find((p) => p.conditionId === entry.conditionId);
+  const byWallet = await fetchPositionsByWallet(watchlist.map((e) => e.wallet));
 
+  for (const entry of watchlist) {
     const trader  = (entry.username ?? entry.wallet.slice(0, 8)).padEnd(16);
     const title   = (entry.title ?? entry.conditionId.slice(0, 40)).padEnd(44).slice(0, 44);
     const outcome = entry.outcome.padEnd(3);
 
-    if (!pos || pos.size === 0) {
+    const positions = byWallet.get(entry.wallet);
+    if (!positions) {
+      console.log(`[${ts()}] [ERROR]    ${trader} | ${title} | positions fetch failed, retrying next poll`);
+      continue;
+    }
+    const pos   = positions.find((p) => p.conditionId === entry.conditionId && p.outcome === entry.outcome);
+    const size  = pos?.size ?? 0;
+    const state = positionState(entry.sizeAtFlag, size);
+    const priceMoved = pos && entry.entryPrice > 0 ? Math.abs(pos.curPrice - entry.entryPrice) / entry.entryPrice : 0;
+    const alert = state !== "open" ? state
+      : priceMoved > 0.15 ? (pos!.curPrice >= entry.entryPrice ? "price-up" : "price-down")
+      : "open";
+
+    const key = `${entry.conditionId}::${entry.wallet}::${entry.outcome}`;
+    const changed = lastAlert.get(key) !== alert;
+    lastAlert.set(key, alert);
+
+    if (state === "closed") {
       console.log(
         `[${ts()}] [EXIT]     ${trader} | ${title} | ${outcome} | entry $${entry.entryPrice.toFixed(3)} (size was ${entry.sizeAtFlag.toFixed(2)})`
       );
-      recordPositionState(entry.conditionId, entry.wallet, pos?.curPrice ?? null, 0, "closed");
-      await alertPositionExit(entry);
-      continue;
-    }
-
-    const sizeDropPct = (entry.sizeAtFlag - pos.size) / entry.sizeAtFlag;
-    const priceMoved  = Math.abs(pos.curPrice - entry.entryPrice) / entry.entryPrice;
-    const state       = sizeDropPct > 0.20 ? "partial" : "open";
-
-    recordPositionState(entry.conditionId, entry.wallet, pos.curPrice, pos.size, state);
-
-    if (sizeDropPct > 0.20) {
+      if (changed) await alertPositionExit(entry);
+    } else if (state === "partial") {
+      const dropPct = (entry.sizeAtFlag - size) / entry.sizeAtFlag;
       console.log(
-        `[${ts()}] [REDUCED]  ${trader} | ${title} | ${outcome} | size ${entry.sizeAtFlag.toFixed(2)} → ${pos.size.toFixed(2)} (-${(sizeDropPct * 100).toFixed(0)}%) | cur $${pos.curPrice.toFixed(3)}`
+        `[${ts()}] [REDUCED]  ${trader} | ${title} | ${outcome} | size ${entry.sizeAtFlag.toFixed(2)} → ${size.toFixed(2)} (-${(dropPct * 100).toFixed(0)}%) | cur $${pos!.curPrice.toFixed(3)}`
       );
-      await alertPositionReduced(entry, pos.size, pos.curPrice);
-    } else if (priceMoved > 0.15) {
+      if (changed) await alertPositionReduced(entry, size, pos!.curPrice);
+    } else if (alert !== "open") {
       console.log(
-        `[${ts()}] [PRICE]    ${trader} | ${title} | ${outcome} | entry $${entry.entryPrice.toFixed(3)} → $${pos.curPrice.toFixed(3)} (${pct(pos.curPrice, entry.entryPrice)})`
+        `[${ts()}] [PRICE]    ${trader} | ${title} | ${outcome} | entry $${entry.entryPrice.toFixed(3)} → $${pos!.curPrice.toFixed(3)} (${pct(pos!.curPrice, entry.entryPrice)})`
       );
-      await alertPriceMove(entry, pos.curPrice);
+      if (changed) await alertPriceMove(entry, pos!.curPrice);
     } else {
       console.log(
-        `[${ts()}] [OK]       ${trader} | ${title} | ${outcome} | $${pos.curPrice.toFixed(3)} | size ${pos.size.toFixed(2)}`
+        `[${ts()}] [OK]       ${trader} | ${title} | ${outcome} | $${pos!.curPrice.toFixed(3)} | size ${size.toFixed(2)}`
       );
     }
   }

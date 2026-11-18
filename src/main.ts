@@ -23,7 +23,7 @@ export const MARKET_CONFIGS: Record<MarketKey, MarketConfig> = {
     label: "Mentions",
     category: "MENTIONS",
     filePrefix: "mentions",
-    slugPatterns: ["what-will", "-say-", "-mention-", "say-during", "say-in-"],
+    slugPatterns: ["say", "mention", "say-during", "say-in"],
   },
   elections: {
     label: "Elections",
@@ -99,6 +99,11 @@ function parseArgs(): { limit: number; market: MarketKey } {
 //   35%  PnL quality                 (avg_win / (avg_win + avg_loss))
 //   25%  Domain expertise            (% of closed trades in the target market domain)
 
+// Whole dash-separated words (plural allowed): "eth" matches "eth-etf", never "netherlands";
+// "election" matches "midterm-elections"
+export const matchesMarket = (slug: string | null, patterns: string[]): boolean =>
+  !!slug && patterns.some((pat) => new RegExp(`(^|-)${pat}s?(-|$)`).test(slug));
+
 interface TraderScore {
   accuracy:        number;  // raw win rate
   recencyAccuracy: number;  // recency-weighted win rate
@@ -107,7 +112,7 @@ interface TraderScore {
   composite:       number;  // final weighted score
 }
 
-function calculateTraderScore(
+export function calculateTraderScore(
   closedPositions: ClosedPosition[],
   slugPatterns: string[]
 ): TraderScore {
@@ -149,9 +154,7 @@ function calculateTraderScore(
   }
 
   // 3. Domain expertise: fraction of trades whose slug matches target market
-  const domainTrades = sorted.filter(
-    (p) => p.slug && slugPatterns.some((pat) => p.slug!.includes(pat))
-  ).length;
+  const domainTrades = sorted.filter((p) => matchesMarket(p.slug, slugPatterns)).length;
   const domainExpertise = domainTrades / sorted.length;
 
   const composite = 0.40 * recencyAccuracy + 0.35 * pnlQuality + 0.25 * domainExpertise;
@@ -179,7 +182,13 @@ export interface Signal {
   }[];
 }
 
-export async function runPipeline(market: MarketKey, limit: number): Promise<Signal[]> {
+// closedCache: pass one Map across a refresh so markets sharing a leaderboard (elections, politics)
+// fetch each trader's closed positions once
+export async function runPipeline(
+  market: MarketKey,
+  limit: number,
+  closedCache = new Map<string, Promise<ClosedPosition[] | null>>()
+): Promise<Signal[]> {
   const config = MARKET_CONFIGS[market];
 
   console.log("╔════════════════════════════════════════════════╗");
@@ -208,13 +217,23 @@ export async function runPipeline(market: MarketKey, limit: number): Promise<Sig
   const scoredResults = await batchedPromiseAll(
     traders,
     async (trader) => {
-      const closed = await fetchClosedPositions(trader.proxyWallet);
-      const score  = calculateTraderScore(closed, config.slugPatterns);
-      return { trader, score, closedCount: closed.length };
+      let pending = closedCache.get(trader.proxyWallet);
+      if (!pending) {
+        pending = fetchClosedPositions(trader.proxyWallet).catch(() => null);
+        closedCache.set(trader.proxyWallet, pending);
+      }
+      const closed = await pending;
+      return { trader, failed: closed === null, score: calculateTraderScore(closed ?? [], config.slugPatterns) };
     },
     5,
     300
   );
+
+  // A rate-limited run would score everyone 0 and publish an empty list; fail so the caller keeps the last good one
+  const failed = scoredResults.filter((r) => r.failed).length;
+  if (failed > traders.length / 2) {
+    throw new Error(`${failed}/${traders.length} closed-position fetches failed for ${market}`);
+  }
 
   // Minimum composite score threshold (replaces hard 70% accuracy cutoff)
   const MIN_COMPOSITE = 0.50;
@@ -243,8 +262,7 @@ export async function runPipeline(market: MarketKey, limit: number): Promise<Sig
       const now = Date.now();
       const filtered = positions.filter(
         (p) =>
-          p.eventSlug &&
-          config.slugPatterns.some((pat) => p.eventSlug!.includes(pat)) &&
+          matchesMarket(p.eventSlug, config.slugPatterns) &&
           p.curPrice > 0 &&
           p.curPrice < 0.90 &&
           p.size > 0 &&
@@ -256,8 +274,6 @@ export async function runPipeline(market: MarketKey, limit: number): Promise<Sig
         username:       trader.userName,
         accuracy:       parseFloat((score.accuracy * 100).toFixed(1)),
         compositeScore: parseFloat(score.composite.toFixed(4)),
-        pnlQuality:     parseFloat(score.pnlQuality.toFixed(4)),
-        domainExpertise:parseFloat(score.domainExpertise.toFixed(4)),
         pnl:            trader.pnl,
         positions:      filtered,
       };

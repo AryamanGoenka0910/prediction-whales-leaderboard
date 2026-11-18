@@ -36,6 +36,8 @@ Refreshes every market on a timer and serves the latest signals as JSON.
 API_KEY=some-long-secret npm run serve
 ```
 
+The server refuses to start without `API_KEY`. For local runs with no auth: `NODE_ENV=development npm run serve`.
+
 | Route | Returns |
 | - | - |
 | `GET /health` | Liveness and last refresh time per market (no key needed) |
@@ -48,9 +50,9 @@ API_KEY=some-long-secret npm run serve
 | `GET /api/leaderboard?period=&category=&sort=` | Polymarket leaderboard: `day\|week\|month\|all`, `overall` or a market key, `pnl\|volume` |
 | `GET /api/track-record` | Every signal ever flagged with its return since, plus hit rate by market and conviction band |
 | `POST /api/waitlist` | Save an email for the Pro launch: `{email}` |
-| `GET /api/watchlist` | Watched positions with the trader's live price, size and state |
-| `POST /api/watchlist` | Watch a position: `{conditionId, wallet, outcome, username?, title?, entryPrice?, sizeAtFlag?, market?}` |
-| `DELETE /api/watchlist/:conditionId` | Stop watching |
+| `GET /api/watchlist` | Watched positions with the trader's live price, size and state (`partial` = sold more than 20%) |
+| `POST /api/watchlist` | Watch one trader's position: `{conditionId, wallet, outcome, entryPrice, sizeAtFlag, username?, title?, market?}`; `wallet` is a 0x address, prices and sizes above 0 |
+| `DELETE /api/watchlist/:conditionId?wallet=&outcome=` | Stop watching that trader's position |
 
 Every `/api` route needs the `x-api-key` header. Keep the key on the website's server
 (a Next.js server component or route handler) so browsers never call this API directly.
@@ -60,7 +62,8 @@ Each signal carries a `tradeUrl` to the Polymarket event. Settings are in `.env.
 
 ### Monitor watchlist
 
-Polls your watchlist every N minutes and logs price/size changes.
+Polls your watchlist every N minutes and logs price/size changes. Discord gets one alert per change
+(exit, a trim of more than 20%, or a price move of more than 15% from entry), not one per poll.
 
 ```bash
 npx tsx src/monitor.ts

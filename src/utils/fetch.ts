@@ -13,6 +13,7 @@ export async function fetchWithRetry<T>(
     try {
       const res = await fetch(url, {
         headers: { "User-Agent": "mentions-leaderboard/1.0" },
+        signal: AbortSignal.timeout(20_000), // a hung call must not stall the whole refresh
       });
 
       if (res.status === 404) {
