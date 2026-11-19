@@ -228,7 +228,7 @@ app.get("/api/analytics", (req: Request, res: Response) => {
 });
 
 const PERIODS: Record<string, LeaderboardPeriod> = { day: "DAY", week: "WEEK", month: "MONTH", all: "ALL" };
-const boards = new Map<string, { at: number; rows: (LeaderboardEntry & { score: number | null })[] }>();
+const boards = new Map<string, { at: number; rows: (LeaderboardEntry & { score: number | null; accuracy: number | null })[] }>();
 
 // GET /api/leaderboard?period=month&category=overall&sort=pnl
 app.get("/api/leaderboard", async (req: Request, res: Response) => {
@@ -249,7 +249,9 @@ app.get("/api/leaderboard", async (req: Request, res: Response) => {
   try {
     const rows = (await fetchLeaderboard(100, category, period, sort)).map((r) => ({
       ...r,
-      score: bestScore(r.proxyWallet)?.score ?? null, // only traders our pipeline has scored
+      // only traders our pipeline has scored; accuracy is their win rate on recent closed positions
+      score: bestScore(r.proxyWallet)?.score ?? null,
+      accuracy: bestScore(r.proxyWallet)?.accuracy ?? null,
     }));
     boards.set(cacheKey, { at: Date.now(), rows });
     res.json(rows);
