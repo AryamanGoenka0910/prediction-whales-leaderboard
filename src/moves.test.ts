@@ -29,3 +29,10 @@ test("moves are deduplicated, filtered and netted per market side", () => {
   assert.deepEqual([flow.buyUsd, flow.sellUsd, flow.trades, flow.traders], [80, 20, 3, 2]);
   assert.equal(getFlowByCategory(0)[0].market, "crypto");
 });
+
+test("flows stop at the until bound, for the delayed Free view", () => {
+  const t = Math.floor(Date.now() / 1000);
+  saveMoves([move({ tx: "0xold", ts: t - 5 * 3600, usd: 10 }), move({ tx: "0xnew", ts: t - 60, usd: 7 })]);
+  const delayed = getFlows(t - 24 * 3600, t - 4 * 3600).find((f) => f.conditionId === "c1");
+  assert.equal(delayed?.buyUsd, 10); // the one-minute-old buy is left out
+});

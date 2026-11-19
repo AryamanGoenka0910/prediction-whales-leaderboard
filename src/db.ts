@@ -299,36 +299,39 @@ export interface Flow {
 }
 
 // Money in and out of each market side
-export function getFlows(sinceTs: number): Flow[] {
+// untilTs: exclusive upper bound, so a delayed (Free) view can stop short of now
+const END = Number.MAX_SAFE_INTEGER;
+
+export function getFlows(sinceTs: number, untilTs = END): Flow[] {
   return db.prepare(`
     SELECT condition_id AS conditionId, outcome, MAX(title) AS title, MAX(event_slug) AS eventSlug, MAX(icon) AS icon,
            ${BUY} AS buyUsd, ${SELL} AS sellUsd, COUNT(*) AS trades, COUNT(DISTINCT wallet) AS traders
-    FROM whale_moves WHERE ts >= ? GROUP BY condition_id, outcome
-  `).all(sinceTs) as Flow[];
+    FROM whale_moves WHERE ts >= ? AND ts < ? GROUP BY condition_id, outcome
+  `).all(sinceTs, untilTs) as Flow[];
 }
 
-export function getFlowByCategory(sinceTs: number) {
+export function getFlowByCategory(sinceTs: number, untilTs = END) {
   return db.prepare(`
     SELECT market, ${BUY} AS buyUsd, ${SELL} AS sellUsd, COUNT(*) AS trades, COUNT(DISTINCT wallet) AS traders
-    FROM whale_moves WHERE ts >= ? GROUP BY market ORDER BY SUM(usd) DESC
-  `).all(sinceTs) as { market: string; buyUsd: number; sellUsd: number; trades: number; traders: number }[];
+    FROM whale_moves WHERE ts >= ? AND ts < ? GROUP BY market ORDER BY SUM(usd) DESC
+  `).all(sinceTs, untilTs) as { market: string; buyUsd: number; sellUsd: number; trades: number; traders: number }[];
 }
 
-export function getFlowByHour(sinceTs: number) {
+export function getFlowByHour(sinceTs: number, untilTs = END) {
   return db.prepare(`
     SELECT (ts / 3600) * 3600 AS t, ${BUY} AS buyUsd, ${SELL} AS sellUsd
-    FROM whale_moves WHERE ts >= ? GROUP BY t ORDER BY t
-  `).all(sinceTs) as { t: number; buyUsd: number; sellUsd: number }[];
+    FROM whale_moves WHERE ts >= ? AND ts < ? GROUP BY t ORDER BY t
+  `).all(sinceTs, untilTs) as { t: number; buyUsd: number; sellUsd: number }[];
 }
 
 // Trades by weekday (0 = Sunday) and hour, both UTC
-export function getActivityGrid(sinceTs: number) {
+export function getActivityGrid(sinceTs: number, untilTs = END) {
   return db.prepare(`
     SELECT CAST(strftime('%w', ts, 'unixepoch') AS INTEGER) AS dow,
            CAST(strftime('%H', ts, 'unixepoch') AS INTEGER) AS hour,
            COUNT(*) AS trades, SUM(usd) AS usd
-    FROM whale_moves WHERE ts >= ? GROUP BY dow, hour
-  `).all(sinceTs) as { dow: number; hour: number; trades: number; usd: number }[];
+    FROM whale_moves WHERE ts >= ? AND ts < ? GROUP BY dow, hour
+  `).all(sinceTs, untilTs) as { dow: number; hour: number; trades: number; usd: number }[];
 }
 
 // Price of every signal at each recent snapshot, oldest first, for sparklines
