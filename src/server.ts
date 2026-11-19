@@ -5,7 +5,7 @@ import { join } from "path";
 import { timingSafeEqual } from "crypto";
 import { runPipeline, bestScore, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
 import {
-  fetchPositionsByWallet, fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail,
+  fetchPositionsByWallet, fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, type ClosedPosition,
 } from "./api/positions.js";
 import {
   getConvictionHistory, getWatchlist, addToWatchlist, removeFromWatchlist, DATA_DIR,
@@ -16,6 +16,7 @@ import {
 import { fetchLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from "./api/leaderboard.js";
 import { resolveOutcomes, signalReturn, summarize } from "./track-record.js";
 import { enrichSignals } from "./signals.js";
+import { recordStats, startStatsWorker, tradeStats, wantStats } from "./trader-stats.js";
 import { memo, Busy } from "./utils/fetch.js";
 
 const PORT            = Number(process.env.PORT ?? 8080);
@@ -70,7 +71,7 @@ async function refreshAll(): Promise<void> {
   refreshing = true;
   lastStarted = Date.now();
   try {
-    const closedCache = new Map(); // one closed-positions fetch per trader per refresh
+    const closedCache = new Map<string, Promise<ClosedPosition[] | null>>(); // one closed-positions fetch per trader per refresh
     for (const market of MARKETS) {
       try {
         const signals = await runPipeline(market, TRADER_LIMIT, closedCache);
@@ -79,6 +80,11 @@ async function refreshAll(): Promise<void> {
       } catch (e) {
         console.error(`[refresh] ${market} failed, keeping previous signals:`, (e as Error).message);
       }
+    }
+    // the refresh already fetched closed positions for every scored trader: keep them as win-rate stats
+    for (const [wallet, pending] of closedCache) {
+      const closed = await pending;
+      if (closed) recordStats(wallet, closed);
     }
     try {
       const n = await resolveOutcomes();
@@ -228,7 +234,14 @@ app.get("/api/analytics", (req: Request, res: Response) => {
 });
 
 const PERIODS: Record<string, LeaderboardPeriod> = { day: "DAY", week: "WEEK", month: "MONTH", all: "ALL" };
-const boards = new Map<string, { at: number; rows: (LeaderboardEntry & { score: number | null; accuracy: number | null })[] }>();
+const boards = new Map<string, { at: number; rows: LeaderboardEntry[] }>();
+
+// Win rate and wins vs losses from each trader's recent closed positions. Attached on every response,
+// not cached with the board, so traders fill in as the background worker reaches them.
+const withStats = (rows: LeaderboardEntry[]) => {
+  wantStats(rows.map((r) => r.proxyWallet));
+  return rows.map((r) => ({ ...r, stats: tradeStats(r.proxyWallet) }));
+};
 
 // GET /api/leaderboard?period=month&category=overall&sort=pnl
 app.get("/api/leaderboard", async (req: Request, res: Response) => {
@@ -243,20 +256,15 @@ app.get("/api/leaderboard", async (req: Request, res: Response) => {
   const cacheKey = `${period}:${category}:${sort}`;
   const hit = boards.get(cacheKey);
   if (hit && Date.now() - hit.at < 5 * 60_000) {
-    res.json(hit.rows);
+    res.json(withStats(hit.rows));
     return;
   }
   try {
-    const rows = (await fetchLeaderboard(100, category, period, sort)).map((r) => ({
-      ...r,
-      // only traders our pipeline has scored; accuracy is their win rate on recent closed positions
-      score: bestScore(r.proxyWallet)?.score ?? null,
-      accuracy: bestScore(r.proxyWallet)?.accuracy ?? null,
-    }));
+    const rows = await fetchLeaderboard(100, category, period, sort);
     boards.set(cacheKey, { at: Date.now(), rows });
-    res.json(rows);
+    res.json(withStats(rows));
   } catch (e) {
-    if (hit) res.json(hit.rows); // stale beats nothing
+    if (hit) res.json(withStats(hit.rows)); // stale beats nothing
     else res.status(502).json({ error: (e as Error).message });
   }
 });
@@ -353,6 +361,7 @@ app.get("/api/markets", (_req: Request, res: Response) => {
 app.listen(PORT, () => {
   console.log(`Signals API on :${PORT} — refresh every ${REFRESH_MINUTES} min, auth ${API_KEY ? "on" : "OFF (dev)"}`);
   refreshAll();
+  startStatsWorker();
   // Check the wall clock every minute rather than one long interval: Node timers stop
   // counting while the machine sleeps, which left data a day stale on a laptop.
   setInterval(() => {
