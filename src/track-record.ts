@@ -10,15 +10,17 @@ interface RawToken {
   final_price?: number | string | null;
 }
 
+const TOKENS_PER_CALL = 10;
+
 export async function resolveOutcomes(): Promise<number> {
   const open = getTrackedSignals().filter((s) => s.finalPrice === null);
   const conditions = [...new Set(open.map((s) => s.conditionId))];
   const openKeys = new Set(open.map((s) => `${s.conditionId}::${s.outcome}`));
   let resolved = 0;
 
-  // the tokens route takes at most 20 conditions per call
-  for (let i = 0; i < conditions.length; i += 20) {
-    const url = `https://data-api.polymarket.com/v2/tokens?condition=${conditions.slice(i, i + 20).join(",")}`;
+  // the tokens route rejects more than 10 conditions per call (HTTP 400), which used to abort every check
+  for (let i = 0; i < conditions.length; i += TOKENS_PER_CALL) {
+    const url = `https://data-api.polymarket.com/v2/tokens?condition=${conditions.slice(i, i + TOKENS_PER_CALL).join(",")}`;
     const tokens = await fetchPaged<RawToken>(url, 1000);
     for (const t of tokens) {
       if (!t.resolved || t.final_price == null || !t.condition_id || !t.outcome) continue;

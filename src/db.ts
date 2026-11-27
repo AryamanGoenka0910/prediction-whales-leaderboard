@@ -18,6 +18,12 @@ db.pragma("foreign_keys = ON");
 // ─── Schema ───────────────────────────────────────────────────────────────────
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS trader_stats (
+    wallet TEXT PRIMARY KEY,
+    stats  TEXT    NOT NULL,
+    at     INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS watchlist (
     condition_id  TEXT NOT NULL,
     wallet        TEXT NOT NULL,
@@ -562,4 +568,14 @@ export function saveKalshiMatch(m: KalshiMatch): void {
     INSERT OR REPLACE INTO kalshi_matches (condition_id, outcome, ticker, series, side, quality, checked_at)
     VALUES (?,?,?,?,?,?,?)
   `).run(m.conditionId, m.outcome, m.ticker, m.series, m.side, m.quality, m.checkedAt);
+}
+
+// ─── Trader stats (win rate etc.), kept so a restart doesn't blank the leaderboard ──
+
+export function saveTraderStats(wallet: string, stats: object, at: number): void {
+  db.prepare("INSERT OR REPLACE INTO trader_stats (wallet, stats, at) VALUES (?, ?, ?)").run(wallet, JSON.stringify(stats), at);
+}
+
+export function loadTraderStats(): { wallet: string; stats: string; at: number }[] {
+  return db.prepare("SELECT wallet, stats, at FROM trader_stats").all() as { wallet: string; stats: string; at: number }[];
 }

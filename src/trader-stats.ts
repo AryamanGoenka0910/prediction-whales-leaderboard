@@ -1,4 +1,5 @@
 import { fetchClosedPositions, type ClosedPosition } from "./api/positions.js";
+import { loadTraderStats, saveTraderStats } from "./db.js";
 
 // Win rate and money won vs lost, from a trader's most recent closed positions (Polymarket returns up to 50)
 export interface TradeStats {
@@ -19,12 +20,16 @@ export function closedStats(closed: ClosedPosition[]): TradeStats {
   return { winRate: wins + losses ? wins / (wins + losses) : null, wins, losses, gains, lost, closed: closed.length };
 }
 
-// shortcut: in memory, so a restart starts empty and refills from the next refresh and the queue
+// Held in memory for reads, saved to SQLite so a restart keeps every trader already fetched
 const FRESH_MS = 12 * 3_600_000;
-const stats = new Map<string, TradeStats & { at: number }>();
+const stats = new Map<string, TradeStats & { at: number }>(
+  loadTraderStats().map((r) => [r.wallet, { ...(JSON.parse(r.stats) as TradeStats), at: r.at }])
+);
 
 export function recordStats(wallet: string, closed: ClosedPosition[]): void {
-  stats.set(wallet.toLowerCase(), { ...closedStats(closed), at: Date.now() });
+  const w = wallet.toLowerCase(), s = closedStats(closed), at = Date.now();
+  stats.set(w, { ...s, at });
+  saveTraderStats(w, s, at);
 }
 
 export function tradeStats(wallet: string): TradeStats | null {

@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closedStats, queuedStats, recordStats, wantStats } from "./trader-stats.js";
+import { mkdirSync } from "fs";
+
+const dir = "/tmp/pw-test-stats-" + process.pid;
+mkdirSync(dir, { recursive: true });
+process.env.DATA_DIR = dir; // before db.ts loads (trader-stats saves to it), so the real tracker.db is never touched
+const { closedStats, queuedStats, recordStats, wantStats } = await import("./trader-stats.js");
+const { loadTraderStats } = await import("./db.js");
 
 test("the most recently requested board jumps the stats queue; fresh traders are skipped", () => {
   recordStats("0xfresh", []);
@@ -21,4 +27,9 @@ test("win rate ignores break-even positions; gains and losses are separate total
   assert.equal(s.closed, 5);
   assert.equal(closedStats([pos(0)]).winRate, null);
   assert.equal(closedStats([]).winRate, null);
+});
+
+test("recorded stats are saved, so a restart keeps them", () => {
+  recordStats("0xSaved", []);
+  assert.ok(loadTraderStats().some((r) => r.wallet === "0xsaved"));
 });
