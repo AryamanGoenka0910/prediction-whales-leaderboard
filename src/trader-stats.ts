@@ -31,33 +31,39 @@ export function tradeStats(wallet: string): TradeStats | null {
   return stats.get(wallet.toLowerCase()) ?? null;
 }
 
-// Traders shown on a leaderboard without stats are fetched in the background, one every 1.5s:
-// the pages fill in over a couple of minutes without bursting Polymarket's rate limit
+// Traders shown on a leaderboard without stats are fetched in the background, 5 a second (same pace as
+// fetchPositionsByWallet): a board of 100 fills in ~20s without bursting Polymarket's rate limit
 const MAX_QUEUE = 500;
 const queue = new Set<string>();
 
+// The board asked for most recently goes to the front: it's the one someone is looking at now
 export function wantStats(wallets: string[]): number {
-  for (const w of wallets) {
-    const s = stats.get(w.toLowerCase());
-    if ((!s || Date.now() - s.at > FRESH_MS) && queue.size < MAX_QUEUE) queue.add(w.toLowerCase());
-  }
+  const wanted = wallets.map((w) => w.toLowerCase()).filter((w) => {
+    const s = stats.get(w);
+    return !s || Date.now() - s.at > FRESH_MS;
+  });
+  const order = [...new Set([...wanted, ...queue])].slice(0, MAX_QUEUE);
+  queue.clear();
+  for (const w of order) queue.add(w);
   return queue.size;
 }
 
-export function startStatsWorker(intervalMs = 1500): void {
+export const queuedStats = () => [...queue]; // for tests
+
+export function startStatsWorker(intervalMs = 1000, batch = 5): void {
   let busy = false;
   setInterval(async () => {
-    if (busy) return;
-    const next = queue.values().next().value;
-    if (!next) return;
+    if (busy || !queue.size) return;
     busy = true;
-    queue.delete(next);
-    try {
-      recordStats(next, await fetchClosedPositions(next));
-    } catch {
-      // dropped; the next leaderboard view queues it again
-    } finally {
-      busy = false;
-    }
+    const next = [...queue].slice(0, batch);
+    for (const w of next) queue.delete(w);
+    await Promise.all(next.map(async (w) => {
+      try {
+        recordStats(w, await fetchClosedPositions(w));
+      } catch {
+        // dropped; the next leaderboard view queues it again
+      }
+    }));
+    busy = false;
   }, intervalMs);
 }

@@ -1,0 +1,69 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync } from "fs";
+
+const dir = "/tmp/pw-test-alerts-" + process.pid;
+mkdirSync(dir, { recursive: true });
+process.env.DATA_DIR = dir; // before db.ts loads, so the real tracker.db is never touched
+const { signalEvents, exitEvents, followEvents, formatMessage } = await import("./alerts.js");
+const db = await import("./db.js");
+
+const sig = (conditionId: string, outcome: string, wallets: string[]) => ({
+  conditionId, outcome, title: `Will <${conditionId}> happen?`, curPrice: 0.42,
+  traders: wallets.map((wallet) => ({ wallet, username: null })),
+});
+const move = (over: Partial<import("./db.js").Move>): import("./db.js").Move => ({
+  tx: "0xt", wallet: "0xw1", conditionId: "c1", outcome: "Yes", side: "SELL", size: 2000, price: 0.5, usd: 1000, ts: 1,
+  title: "T", eventSlug: null, icon: null, username: "whale", market: "crypto", ...over,
+});
+
+test("signalEvents: only signals missing from the previous feed; titles are HTML-escaped", () => {
+  const events = signalEvents(new Set(["c1::Yes"]), [sig("c1", "Yes", ["0xw1"]), sig("c2", "No", ["0xw2"])]);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].key, "signal:c2::No");
+  assert.ok(events[0].line.includes("&lt;c2&gt;") && !events[0].line.includes("<c2>"));
+});
+
+test("exitEvents: a signal's own whales selling that side, $500 or more", () => {
+  const signals = [sig("c1", "Yes", ["0xW1"])];
+  const got = exitEvents([
+    move({}),                                // counts (wallet case differs from the signal's)
+    move({ tx: "0xb", side: "BUY" }),        // a buy is not an exit
+    move({ tx: "0xs", usd: 499 }),           // too small
+    move({ tx: "0xo", wallet: "0xother" }),  // not one of this signal's whales
+    move({ tx: "0xn", outcome: "No" }),      // other side of the market
+  ], signals);
+  assert.deepEqual(got.map((e) => e.key), ["exit:0xt:0xw1:c1::Yes"]);
+});
+
+test("followEvents: trades at or above the user's floor, in dollars", () => {
+  const trade = (tx: string, size: number, price: number) => ({
+    tx, wallet: "0xw", conditionId: "c", outcome: "Yes", side: "BUY" as const, size, price, ts: 1,
+    title: null, eventSlug: null, icon: null, name: "Whale",
+  });
+  assert.deepEqual(followEvents([trade("a", 2000, 0.5), trade("b", 100, 0.5)], 1000).map((e) => e.key), ["trade:a:0xw:c::Yes:BUY"]);
+});
+
+test("formatMessage: at most 10 lines, then a count", () => {
+  const msg = formatMessage(Array.from({ length: 13 }, (_, i) => `line ${i}`));
+  assert.ok(msg.includes("line 9") && !msg.includes("line 10") && msg.includes("…and 3 more"));
+});
+
+test("linking: a code works once, keeps settings on relink; alerts are claimed once", () => {
+  const user = "33333333-3333-3333-3333-333333333333";
+  const code = db.createLinkCode(user);
+  assert.equal(db.redeemLinkCode(code, 111), user);
+  assert.equal(db.redeemLinkCode(code, 111), null);
+  db.setAlertSettings(user, false, true);
+  assert.equal(db.redeemLinkCode(db.createLinkCode(user), 222), user);
+  assert.deepEqual(db.getAlertUsers().find((u) => u.userId === user), { userId: user, chatId: 222, newSignals: false, exits: true });
+
+  assert.ok(db.addFollow(user, "0xabc", 500));
+  assert.deepEqual(db.getFollows().map((f) => f.wallet), ["0xabc"]);
+  db.unlinkTelegram({ chatId: 222 });
+  assert.deepEqual(db.getFollows(), []);                 // unlinked users get nothing...
+  assert.equal(db.getAlertSettings(user).follows.length, 1); // ...but keep their follows
+
+  assert.equal(db.claimAlert(user, "k"), true);
+  assert.equal(db.claimAlert(user, "k"), false);
+});

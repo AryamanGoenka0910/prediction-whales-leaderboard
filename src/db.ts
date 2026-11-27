@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { createHash, randomBytes } from "crypto";
 import { mkdirSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -76,6 +77,64 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS waitlist (
     email      TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
+  );
+
+  -- Paid API keys. Only a SHA-256 of each key is kept; the key itself is shown to its owner once.
+  -- user_id is the website's (Supabase) user id; the website decides who may hold keys.
+  CREATE TABLE IF NOT EXISTS api_keys (
+    key_hash     TEXT PRIMARY KEY,
+    prefix       TEXT NOT NULL UNIQUE, -- first characters, to tell keys apart on the account page
+    user_id      TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    requests     INTEGER NOT NULL DEFAULT 0,
+    revoked_at   TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
+
+  -- Telegram alerts for Pro users (user_id = the website's user id; the website decides who is Pro)
+  CREATE TABLE IF NOT EXISTS telegram_links (
+    user_id     TEXT PRIMARY KEY,
+    chat_id     INTEGER NOT NULL,
+    linked_at   TEXT NOT NULL,
+    new_signals INTEGER NOT NULL DEFAULT 1,
+    exits       INTEGER NOT NULL DEFAULT 1
+  );
+
+  -- One-time codes behind the t.me/<bot>?start=<code> link on the account page
+  CREATE TABLE IF NOT EXISTS telegram_codes (
+    code       TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS follows (
+    user_id    TEXT NOT NULL,
+    wallet     TEXT NOT NULL,
+    min_usd    REAL NOT NULL DEFAULT 1000,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, wallet)
+  );
+
+  -- Every alert sent, so a restart or an overlapping window never sends one twice
+  CREATE TABLE IF NOT EXISTS alerts_sent (
+    user_id   TEXT    NOT NULL,
+    event_key TEXT    NOT NULL,
+    sent_at   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, event_key)
+  );
+
+  -- Claude's pick of the Kalshi market that settles like each signal; ticker NULL = no match found
+  CREATE TABLE IF NOT EXISTS kalshi_matches (
+    condition_id TEXT NOT NULL,
+    outcome      TEXT NOT NULL,
+    ticker       TEXT,
+    series       TEXT,
+    side         TEXT,           -- 'yes' | 'no': the Kalshi side that wins when the signal's outcome wins
+    quality      TEXT NOT NULL,  -- 'exact' | 'close' | 'none'
+    checked_at   TEXT NOT NULL,
+    PRIMARY KEY (condition_id, outcome)
   );
 `);
 
@@ -353,4 +412,154 @@ export function getPriceHistory(sinceIso: string): Map<string, number[]> {
 
 export function addToWaitlist(email: string): void {
   db.prepare("INSERT OR IGNORE INTO waitlist (email, created_at) VALUES (?,?)").run(email, new Date().toISOString());
+}
+
+// ─── Paid API keys ────────────────────────────────────────────────────────────
+
+export const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
+
+export interface ApiKeyInfo { prefix: string; createdAt: string; lastUsedAt: string | null; requests: number }
+
+// Returns the key itself: the only time it exists outside its owner's hands
+export function createApiKey(userId: string): { key: string; prefix: string } {
+  const key = `pw_${randomBytes(24).toString("base64url")}`;
+  const prefix = key.slice(0, 10);
+  db.prepare("INSERT INTO api_keys (key_hash, prefix, user_id, created_at) VALUES (?,?,?,?)")
+    .run(hashKey(key), prefix, userId, new Date().toISOString());
+  return { key, prefix };
+}
+
+export function listApiKeys(userId: string): ApiKeyInfo[] {
+  return db.prepare(`
+    SELECT prefix, created_at AS createdAt, last_used_at AS lastUsedAt, requests FROM api_keys
+    WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at
+  `).all(userId) as ApiKeyInfo[];
+}
+
+// prefix omitted: every key the user holds (their API plan ended)
+export function revokeApiKeys(userId: string, prefix?: string): number {
+  return db.prepare(`
+    UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND (? IS NULL OR prefix = ?)
+  `).run(new Date().toISOString(), userId, prefix ?? null, prefix ?? null).changes;
+}
+
+// The key's hash if it is live, and counts the request against it
+export function useApiKey(key: string): string | null {
+  const hash = hashKey(key);
+  const hit = db.prepare(`
+    UPDATE api_keys SET last_used_at = ?, requests = requests + 1 WHERE key_hash = ? AND revoked_at IS NULL
+  `).run(new Date().toISOString(), hash).changes;
+  return hit ? hash : null;
+}
+
+// ─── Telegram alerts ──────────────────────────────────────────────────────────
+
+const LINK_CODE_TTL_S = 3600;
+export const MAX_FOLLOWS = 20;
+
+export function createLinkCode(userId: string): string {
+  const code = randomBytes(12).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare("DELETE FROM telegram_codes WHERE user_id = ? OR created_at < ?").run(userId, now - LINK_CODE_TTL_S);
+  db.prepare("INSERT INTO telegram_codes (code, user_id, created_at) VALUES (?,?,?)").run(code, userId, now);
+  return code;
+}
+
+// Links the chat to the code's user (keeping their settings if they linked before); null if the code is bad or old
+export function redeemLinkCode(code: string, chatId: number): string | null {
+  const row = db.prepare("SELECT user_id AS userId FROM telegram_codes WHERE code = ? AND created_at >= ?")
+    .get(code, Math.floor(Date.now() / 1000) - LINK_CODE_TTL_S) as { userId: string } | undefined;
+  if (!row) return null;
+  db.transaction(() => {
+    db.prepare(`
+      INSERT INTO telegram_links (user_id, chat_id, linked_at) VALUES (?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, linked_at = excluded.linked_at
+    `).run(row.userId, chatId, new Date().toISOString());
+    db.prepare("DELETE FROM telegram_codes WHERE code = ?").run(code);
+  })();
+  return row.userId;
+}
+
+export interface AlertUser { userId: string; chatId: number; newSignals: boolean; exits: boolean }
+export interface Follow { userId: string; wallet: string; minUsd: number }
+
+export function getAlertUsers(): AlertUser[] {
+  return (db.prepare(`
+    SELECT user_id AS userId, chat_id AS chatId, new_signals AS newSignals, exits FROM telegram_links
+  `).all() as { userId: string; chatId: number; newSignals: number; exits: number }[])
+    .map((r) => ({ ...r, newSignals: !!r.newSignals, exits: !!r.exits }));
+}
+
+export function getAlertSettings(userId: string) {
+  const link = getAlertUsers().find((u) => u.userId === userId) ?? null;
+  return {
+    linked: !!link,
+    newSignals: link?.newSignals ?? true,
+    exits: link?.exits ?? true,
+    follows: getFollows(userId).map(({ wallet, minUsd }) => ({ wallet, minUsd })),
+  };
+}
+
+export function setAlertSettings(userId: string, newSignals: boolean, exits: boolean): void {
+  db.prepare("UPDATE telegram_links SET new_signals = ?, exits = ? WHERE user_id = ?").run(+newSignals, +exits, userId);
+}
+
+// Follows stay, so linking again (or resubscribing) brings them back
+export function unlinkTelegram(by: { userId: string } | { chatId: number }): number {
+  return "userId" in by
+    ? db.prepare("DELETE FROM telegram_links WHERE user_id = ?").run(by.userId).changes
+    : db.prepare("DELETE FROM telegram_links WHERE chat_id = ?").run(by.chatId).changes;
+}
+
+// userId omitted: every follow of a linked user, for the alert worker
+export function getFollows(userId?: string): Follow[] {
+  return db.prepare(`
+    SELECT f.user_id AS userId, f.wallet, f.min_usd AS minUsd FROM follows f
+    ${userId ? "WHERE f.user_id = ?" : "JOIN telegram_links l ON l.user_id = f.user_id"}
+    ORDER BY f.created_at
+  `).all(...(userId ? [userId] : [])) as Follow[];
+}
+
+export function addFollow(userId: string, wallet: string, minUsd: number): boolean {
+  const count = (db.prepare("SELECT COUNT(*) AS n FROM follows WHERE user_id = ?").get(userId) as { n: number }).n;
+  const exists = db.prepare("SELECT 1 FROM follows WHERE user_id = ? AND wallet = ?").get(userId, wallet);
+  if (!exists && count >= MAX_FOLLOWS) return false;
+  db.prepare(`
+    INSERT INTO follows (user_id, wallet, min_usd, created_at) VALUES (?,?,?,?)
+    ON CONFLICT(user_id, wallet) DO UPDATE SET min_usd = excluded.min_usd
+  `).run(userId, wallet, minUsd, new Date().toISOString());
+  return true;
+}
+
+export function removeFollow(userId: string, wallet: string): void {
+  db.prepare("DELETE FROM follows WHERE user_id = ? AND wallet = ?").run(userId, wallet);
+}
+
+// True the first time an alert is claimed for a user, false ever after (rows kept 14 days)
+export function claimAlert(userId: string, eventKey: string): boolean {
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare("DELETE FROM alerts_sent WHERE sent_at < ?").run(now - 14 * 86400);
+  return db.prepare("INSERT OR IGNORE INTO alerts_sent (user_id, event_key, sent_at) VALUES (?,?,?)")
+    .run(userId, eventKey, now).changes > 0;
+}
+
+// ─── Kalshi matches ───────────────────────────────────────────────────────────
+
+export interface KalshiMatch {
+  conditionId: string; outcome: string;
+  ticker: string | null; series: string | null; side: "yes" | "no" | null;
+  quality: "exact" | "close" | "none"; checkedAt: string;
+}
+
+export function getKalshiMatches(): KalshiMatch[] {
+  return db.prepare(`
+    SELECT condition_id AS conditionId, outcome, ticker, series, side, quality, checked_at AS checkedAt FROM kalshi_matches
+  `).all() as KalshiMatch[];
+}
+
+export function saveKalshiMatch(m: KalshiMatch): void {
+  db.prepare(`
+    INSERT OR REPLACE INTO kalshi_matches (condition_id, outcome, ticker, series, side, quality, checked_at)
+    VALUES (?,?,?,?,?,?,?)
+  `).run(m.conditionId, m.outcome, m.ticker, m.series, m.side, m.quality, m.checkedAt);
 }

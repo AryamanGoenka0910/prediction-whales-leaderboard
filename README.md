@@ -40,7 +40,7 @@ The server refuses to start without `API_KEY`. For local runs with no auth: `NOD
 
 | Route | Returns |
 | - | - |
-| `GET /health` | Liveness and last refresh time per market (no key needed) |
+| `GET /health` | 200 with last refresh time; 503 if no market refreshed within 3x `REFRESH_MINUTES` (no key needed) |
 | `GET /api/markets` | Market keys and labels |
 | `GET /api/signals` | Every market's signals, strongest first |
 | `GET /api/signals?market=crypto` | One market |
@@ -62,6 +62,16 @@ Each signal carries a `tradeUrl` to the Polymarket event, plus `firstFlaggedAt`,
 `tradersDayAgo` and `whaleBuyUsd24h` / `whaleSellUsd24h` (its own whales' trades on that side in the last day,
 as of the last refresh). Market and trader pages are cached 5 minutes; new lookups are capped at 30 a minute
 across both (429 beyond that) so public pages can't use up the Polymarket rate limit the refresh needs. Settings are in `.env.example`.
+
+### Deploy (Fly.io or Railway)
+
+Run exactly **one instance**: Telegram long polling allows one poller per bot token, and the rate limits and caches are in memory.
+
+1. Build from the `Dockerfile` (Node 22). Mount a persistent volume at `/data`.
+2. Set env: `NODE_ENV=production`, `DATA_DIR=/data`, `API_KEY` (same value as the website's `SIGNALS_API_KEY`), plus optional `TELEGRAM_BOT_TOKEN`, `SITE_URL`, `ANTHROPIC_API_KEY`, `DISCORD_WEBHOOK_URL`. In production the server exits at startup if `API_KEY` or `DATA_DIR` is missing.
+3. Fly: `fly launch --no-deploy`, `fly volumes create data --size 1`, add `[mounts] source="data" destination="/data"` and an HTTP check on `/health` to `fly.toml`, then `fly deploy`. Railway: add a volume mounted at `/data`.
+4. Point the website's `SIGNALS_API_URL` at the deployed address.
+5. Backups: `npm run backup` writes a consistent copy to `$DATA_DIR/backups/` and keeps the newest 7. Run it daily (Fly: `fly ssh console -C "npm run backup"` from a scheduler, or a cron in the container) and copy the files off the volume.
 
 ---
 

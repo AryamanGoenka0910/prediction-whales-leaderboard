@@ -8,18 +8,23 @@
     "monitor": "tsx src/monitor.ts",
     "build": "tsc",
     "serve": "tsx src/server.ts",
-    "test": "tsx --test src/utils/fetch.test.ts src/track-record.test.ts src/moves.test.ts src/main.test.ts src/watchlist.test.ts src/api/positions.test.ts src/signals.test.ts src/trader-stats.test.ts"
+    "backup": "tsx src/backup.ts",
+    "test": "tsx --test src/utils/fetch.test.ts src/track-record.test.ts src/moves.test.ts src/main.test.ts src/watchlist.test.ts src/api/positions.test.ts src/signals.test.ts src/trader-stats.test.ts src/kalshi.test.ts src/api-keys.test.ts src/alerts.test.ts src/health.test.ts src/backup.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.11.0",
     "better-sqlite3": "^11.0.0",
     "dotenv": "^16.4.0",
     "express": "^4.18.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.0",
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.3",
+    "@types/express": "^4.17.0",
     "@types/node": "^22.10.7",
-    "@types/express": "^4.17.0"
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
   }
 }

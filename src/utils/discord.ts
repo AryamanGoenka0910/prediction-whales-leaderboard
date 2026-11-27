@@ -24,6 +24,7 @@ async function sendWebhook(embeds: DiscordEmbed[]): Promise<void> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ embeds }),
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
       console.warn(`[discord] Webhook failed: HTTP ${res.status}`);

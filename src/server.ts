@@ -11,12 +11,17 @@ import {
   getConvictionHistory, getWatchlist, addToWatchlist, removeFromWatchlist, DATA_DIR,
   getTrackedSignals, addToWaitlist, positionState,
   getMoves, getFlows, getFlowByCategory, getFlowByHour, getActivityGrid, getPriceHistory,
-  getMovesForCondition, getTraderCountsSince,
+  getMovesForCondition, getTraderCountsSince, createApiKey, listApiKeys, revokeApiKeys, useApiKey,
+  createLinkCode, redeemLinkCode, getAlertSettings, setAlertSettings, unlinkTelegram, addFollow, removeFollow, MAX_FOLLOWS,
 } from "./db.js";
 import { fetchLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from "./api/leaderboard.js";
 import { resolveOutcomes, signalReturn, summarize } from "./track-record.js";
 import { enrichSignals } from "./signals.js";
 import { recordStats, startStatsWorker, tradeStats, wantStats } from "./trader-stats.js";
+import { kalshiFor, syncKalshi } from "./kalshi.js";
+import { alertAfterRefresh, alertFollows } from "./alerts.js";
+import { botUsername, startTelegramBot, telegramEnabled } from "./telegram.js";
+import { healthStatus } from "./health.js";
 import { memo, Busy } from "./utils/fetch.js";
 
 const PORT            = Number(process.env.PORT ?? 8080);
@@ -29,6 +34,10 @@ const MARKETS         = Object.keys(MARKET_CONFIGS) as MarketKey[];
 // Fail closed: running without a key needs an explicit NODE_ENV=development.
 if (!API_KEY && process.env.NODE_ENV !== "development") {
   throw new Error("API_KEY must be set (or NODE_ENV=development for local runs without auth)");
+}
+if (process.env.NODE_ENV === "production" && !process.env.DATA_DIR) {
+  console.error("DATA_DIR must be set in production (point it at the persistent volume, e.g. /data)");
+  process.exit(1);
 }
 
 // ─── Latest signals, in memory (seeded from the last run's files) ─────────────
@@ -70,6 +79,7 @@ async function refreshAll(): Promise<void> {
   if (refreshing) return; // a slow run must not overlap the next tick
   refreshing = true;
   lastStarted = Date.now();
+  const before = new Set(allSignals().map((s) => `${s.conditionId}::${s.outcome}`)); // to spot new signals for alerts
   try {
     const closedCache = new Map<string, Promise<ClosedPosition[] | null>>(); // one closed-positions fetch per trader per refresh
     for (const market of MARKETS) {
@@ -93,6 +103,12 @@ async function refreshAll(): Promise<void> {
     } catch (e) {
       console.error("[track-record] resolution check failed:", (e as Error).message);
     }
+    void syncKalshi(allSignals()); // in the background: it has its own guard and logs its own errors
+    // exits: sells from the hour before this refresh began (moves include each whale's last 50 trades, old ones too)
+    alertAfterRefresh(before, allSignals(), getMoves(Math.floor(lastStarted / 1000) - 3600, 0, 5000))
+      .catch((e) => console.error("[alerts] refresh alerts failed:", (e as Error).message));
+  } catch (e) {
+    console.error("[refresh] run failed:", (e as Error).message); // must not crash the server; next tick retries
   } finally {
     refreshing = false;
   }
@@ -102,10 +118,16 @@ async function refreshAll(): Promise<void> {
 
 const app = express();
 app.disable("x-powered-by");
+if (process.env.NODE_ENV === "production") app.set("trust proxy", 1); // one proxy hop (Fly/Railway), so req.ip is the client
 app.use(express.json());
 
+const startedAt = Date.now();
 app.get("/health", (_req: Request, res: Response) => {
-  res.json({ ok: true, refreshing, updatedAt: Object.fromEntries([...latest].map(([m, v]) => [m, v.updatedAt])) });
+  const h = healthStatus([...latest.values()].map((v) => v.updatedAt), startedAt, REFRESH_MINUTES);
+  res.status(h.ok ? 200 : 503).json({
+    ok: h.ok, lastRefresh: h.lastRefresh, refreshing,
+    updatedAt: Object.fromEntries([...latest].map(([m, v]) => [m, v.updatedAt])),
+  });
 });
 
 app.use("/api", (req: Request, res: Response, next: NextFunction) => {
@@ -118,7 +140,8 @@ app.use("/api", (req: Request, res: Response, next: NextFunction) => {
 
 // GET /api/signals            → every market, strongest first
 // GET /api/signals?market=X   → one market
-app.get("/api/signals", (req: Request, res: Response) => {
+// Also served to paying API customers as /v1/signals
+function signalsHandler(req: Request, res: Response) {
   const market = req.query.market as MarketKey | undefined;
   if (market !== undefined && !MARKETS.includes(market)) {
     res.status(400).json({ error: `unknown market, expected one of: ${MARKETS.join(", ")}` });
@@ -132,12 +155,14 @@ app.get("/api/signals", (req: Request, res: Response) => {
     .filter((s) => {
       const key = `${s.conditionId}::${s.outcome}`;
       return !seen.has(key) && seen.add(key);
-    });
+    })
+    .map((s) => ({ ...s, kalshi: kalshiFor(s) }));
   res.json({
     updatedAt: Object.fromEntries(picked.map((m) => [m, latest.get(m)?.updatedAt ?? null])),
     signals,
   });
-});
+}
+app.get("/api/signals", signalsHandler);
 
 app.get("/api/signals/:conditionId/history", (req: Request, res: Response) => {
   res.json(getConvictionHistory(req.params.conditionId));
@@ -336,13 +361,172 @@ app.get("/api/market/:conditionId", async (req: Request, res: Response) => {
   }
 });
 
-// Every signal ever flagged, with how it has done since
-app.get("/api/track-record", (_req: Request, res: Response) => {
+// Every signal ever flagged, with how it has done since. Also /v1/track-record for API customers.
+function trackRecordHandler(_req: Request, res: Response) {
   res.json({
     ...summarize(tracked),
     signals: tracked.slice(0, 500).map((s) => ({ ...s, return: signalReturn(s) })),
   });
+}
+app.get("/api/track-record", trackRecordHandler);
+
+// ─── Paid API keys: managed by the website's server, which checks the user's plan ─
+
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i; // Supabase user ids are UUIDs
+const MAX_KEYS_PER_USER = 3;
+
+const userIdOf = (req: Request, res: Response): string | null => {
+  const id = String(req.query.userId ?? req.body?.userId ?? "");
+  if (USER_ID.test(id)) return id;
+  res.status(400).json({ error: "userId must be a UUID" });
+  return null;
+};
+
+app.get("/api/keys", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (userId) res.json(listApiKeys(userId));
 });
+
+// The response holds the new key: the only time it is ever shown
+app.post("/api/keys", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  if (listApiKeys(userId).length >= MAX_KEYS_PER_USER) {
+    res.status(409).json({ error: `at most ${MAX_KEYS_PER_USER} keys; revoke one first` });
+    return;
+  }
+  res.json(createApiKey(userId));
+});
+
+// DELETE /api/keys?userId=…&prefix=pw_xxxxxxx → one key; without prefix → every key the user holds
+app.delete("/api/keys", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (userId) res.json({ revoked: revokeApiKeys(userId, req.query.prefix ? String(req.query.prefix) : undefined) });
+});
+
+// ─── Telegram alerts: managed by the website's server, which checks the user is Pro ─
+
+const SITE_URL = (process.env.SITE_URL ?? "").replace(/\/$/, "");
+
+app.get("/api/alerts", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (userId) res.json({ enabled: telegramEnabled, ...getAlertSettings(userId) });
+});
+
+// A one-time link that opens the bot; pressing Start in Telegram links the chat to this user
+app.post("/api/alerts/link", async (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  if (!telegramEnabled) {
+    res.status(503).json({ error: "Telegram alerts are not configured" });
+    return;
+  }
+  try {
+    res.json({ url: `https://t.me/${await botUsername()}?start=${createLinkCode(userId)}` });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.post("/api/alerts/settings", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  setAlertSettings(userId, req.body?.newSignals === true, req.body?.exits === true);
+  res.json(getAlertSettings(userId));
+});
+
+app.post("/api/alerts/follows", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  const wallet = String(req.body?.wallet ?? "").toLowerCase();
+  if (!WALLET.test(wallet)) {
+    res.status(400).json({ error: "wallet must be a 0x address" });
+    return;
+  }
+  if (!addFollow(userId, wallet, clamp(req.body?.minUsd, 1000, 0, 1e9))) {
+    res.status(409).json({ error: `at most ${MAX_FOLLOWS} follows` });
+    return;
+  }
+  res.json(getAlertSettings(userId));
+});
+
+app.delete("/api/alerts/follows", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  removeFollow(userId, String(req.query.wallet ?? "").toLowerCase());
+  res.json(getAlertSettings(userId));
+});
+
+// Stops alerts (the user disconnected, or is no longer Pro); follows are kept for if they come back
+app.delete("/api/alerts", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (userId) res.json({ unlinked: unlinkTelegram({ userId }) });
+});
+
+// What the bot says back. /start <code> comes from the account page's link.
+function botReply(text: string, chatId: number): string {
+  const site = SITE_URL || "the website";
+  const [command, arg] = text.split(/\s+/);
+  if (command === "/start" && arg) {
+    return redeemLinkCode(arg, chatId)
+      ? "✅ Connected. Alerts for new signals, whale exits and whales you follow will arrive here. Change them on your account page. Send /stop to turn them off."
+      : `That link has expired. Open your account page on ${site} and press Connect Telegram again.`;
+  }
+  if (command === "/stop") {
+    return unlinkTelegram({ chatId })
+      ? "Alerts stopped. Reconnect from your account page any time."
+      : "This chat isn't connected to an account.";
+  }
+  return `I send Pro alerts from ${site}. To connect, open your account page there and press Connect Telegram. /stop turns alerts off.`;
+}
+
+// ─── Paid API (/v1): each customer's own key, rate limited per key ────────────
+
+const V1_PER_MINUTE = 60;
+// shortcut: in memory, so a restart resets every key's minute; move to SQLite if customers abuse restarts
+const windows = new Map<string, { start: number; count: number }>();
+
+// Per IP, before the key check, so guessing keys is throttled. Counts only failures.
+// shortcut: in memory and single instance; use a shared store if scaled out
+const badKeys = new Map<string, { start: number; count: number }>();
+const BAD_KEYS_PER_MINUTE = 20;
+
+const v1 = express.Router();
+v1.use((req: Request, res: Response, next: NextFunction) => {
+  const ip = req.ip ?? "?", t = Date.now();
+  let b = badKeys.get(ip);
+  if (!b || t - b.start >= 60_000) {
+    if (badKeys.size > 10_000) badKeys.clear(); // bound memory
+    badKeys.set(ip, (b = { start: t, count: 0 }));
+  }
+  if (b.count >= BAD_KEYS_PER_MINUTE) {
+    res.setHeader("Retry-After", String(Math.ceil((b.start + 60_000 - t) / 1000)));
+    res.status(429).json({ error: "too many invalid keys" });
+    return;
+  }
+  const bearer = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ""))?.[1];
+  const key = bearer ?? String(req.headers["x-api-key"] ?? "");
+  const hash = key ? useApiKey(key) : null;
+  if (!hash) {
+    b.count++;
+    res.status(401).json({ error: "missing or invalid API key: send it as 'Authorization: Bearer <key>'" });
+    return;
+  }
+  const now = Date.now();
+  let w = windows.get(hash);
+  if (!w || now - w.start >= 60_000) windows.set(hash, (w = { start: now, count: 0 }));
+  if (++w.count > V1_PER_MINUTE) {
+    res.setHeader("Retry-After", String(Math.ceil((w.start + 60_000 - now) / 1000)));
+    res.status(429).json({ error: `rate limit: ${V1_PER_MINUTE} requests per minute` });
+    return;
+  }
+  res.setHeader("X-RateLimit-Limit", String(V1_PER_MINUTE));
+  res.setHeader("X-RateLimit-Remaining", String(V1_PER_MINUTE - w.count));
+  next();
+});
+v1.get("/signals", signalsHandler);
+v1.get("/track-record", trackRecordHandler);
+app.use("/v1", v1);
 
 app.post("/api/waitlist", (req: Request, res: Response) => {
   const email = String(req.body?.email ?? "").trim().toLowerCase();
@@ -358,13 +542,28 @@ app.get("/api/markets", (_req: Request, res: Response) => {
   res.json(MARKETS.map((key) => ({ key, label: MARKET_CONFIGS[key].label })));
 });
 
-app.listen(PORT, () => {
+app.use((_req: Request, res: Response) => { res.status(404).json({ error: "not found" }); });
+
+// Bad JSON bodies and other thrown errors: answer JSON, never Express's HTML page with a stack trace
+app.use((err: { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+  res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? "bad request" : "server error" });
+});
+
+process.on("unhandledRejection", (e) => console.error("[unhandled]", e));
+
+const server = app.listen(PORT, () => {
   console.log(`Signals API on :${PORT} — refresh every ${REFRESH_MINUTES} min, auth ${API_KEY ? "on" : "OFF (dev)"}`);
+  void syncKalshi(allSignals()); // last run's signals, so Kalshi prices show before the first refresh ends
   refreshAll();
   startStatsWorker();
+  startTelegramBot(botReply);
+  setInterval(() => void alertFollows(), 2 * 60_000);
   // Check the wall clock every minute rather than one long interval: Node timers stop
   // counting while the machine sleeps, which left data a day stale on a laptop.
   setInterval(() => {
     if (Date.now() - lastStarted >= REFRESH_MINUTES * 60_000) refreshAll();
   }, 60_000);
 });
+
+// Hosts send SIGTERM on deploy: stop taking requests, then exit
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
