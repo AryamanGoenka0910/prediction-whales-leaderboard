@@ -1,0 +1,58 @@
+{
+  "run_id": "prediction-whales-stack-run-1",
+  "repo": "prediction-whales-stack",
+  "target": "/Users/aryamangoenka/Desktop/GoenkaFund/mentions",
+  "source_ref": {
+    "prediction-whales": {
+      "commit": "0b085bf4f82be40ed322e590650a46c361257046",
+      "dirty_files": 0,
+      "branch": "launch-prep"
+    },
+    "mentions-leaderboard": {
+      "commit": "b2354cd58d83f3e44f621ba7329ead58865a5843",
+      "dirty_files": 0,
+      "branch": "launch-prep"
+    }
+  },
+  "profile": "quick",
+  "scope_paths": [
+    "prediction-whales",
+    "mentions-leaderboard"
+  ],
+  "out_of_scope_paths": [
+    "python-mentions",
+    "mentions_venv",
+    "prediction-whales/node_modules",
+    "mentions-leaderboard/node_modules",
+    "mentions-leaderboard/data"
+  ],
+  "budget": null,
+  "execution_policy": "sandboxed-source-and-local-only",
+  "execution_capability": "source-only: macOS sandbox-exec enforces no external network, read-only target and scratch-only writes with an empty environment, but no OS-enforced per-process memory limit and only a per-user process cap, so no target-controlled code runs in this run",
+  "selected_companions": [
+    "WEB-PROTOCOL-AND-AUTH.md",
+    "PROTOCOLS-RPC-AND-MESSAGING.md",
+    "CLIENT-SIDE.md",
+    "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+    "DATA-ISOLATION-AND-LIFECYCLE.md"
+  ],
+  "prior_runs": [],
+  "shared_file_owners": {
+    "run-metadata.json": "parent",
+    "architecture.md": "parent",
+    "coverage-ledger.json": "parent",
+    "findings.json": "parent",
+    "REPORT.md": "parent",
+    "FINDINGS-DETAIL.md": "parent",
+    "NEEDS-VALIDATION.md": "parent"
+  },
+  "run_status": "complete",
+  "agents_spent": {
+    "reconnaissance": 4,
+    "hunters": 5,
+    "critic": 1,
+    "verifiers": 1,
+    "total": 11
+  },
+  "coverage_note": "quick profile: partial pass; 4 units deferred by the final critic (quick_profile_final_critic)"
+}

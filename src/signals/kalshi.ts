@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { fetchWithRetry } from "./utils/fetch.js";
-import { getKalshiMatches, saveKalshiMatch, type KalshiMatch } from "./db.js";
+import { fetchWithRetry } from "../utils/fetch.js";
+import { getKalshiMatches, saveKalshiMatch, type KalshiMatch } from "../db.js";
 
 // Kalshi's price beside each signal. Claude (the cheapest model, at low effort) picks the Kalshi market
 // that settles the same way, from a short list this file narrows down for free; each answer is saved,

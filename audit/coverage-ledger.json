@@ -1,0 +1,1906 @@
+[
+  {
+    "coverage_id": "mentions-leaderboard%2Fsrc%2Fapi%2Fpositions.ts%23Polymarket%20responses::mentions-leaderboard%2Fsrc%2Ftelegram.ts%23escapeHtml::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Injection",
+    "canonical_refs": {
+      "surface": "mentions-leaderboard/src/api/positions.ts#Polymarket responses",
+      "boundary": "mentions-leaderboard/src/telegram.ts#escapeHtml",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Injection"
+    },
+    "surface": "Third-party strings and URLs",
+    "boundary": "Output encoding in Telegram, Discord, React, CSV",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Injection",
+    "starting_paths": [
+      "mentions-leaderboard/src/api/positions.ts",
+      "mentions-leaderboard/src/api/leaderboard.ts",
+      "mentions-leaderboard/src/main.ts",
+      "mentions-leaderboard/src/alerts.ts",
+      "mentions-leaderboard/src/telegram.ts",
+      "mentions-leaderboard/src/utils/discord.ts",
+      "mentions-leaderboard/src/monitor.ts",
+      "prediction-whales/lib/format.ts",
+      "prediction-whales/app/signals-table.tsx",
+      "prediction-whales/app/ui.tsx",
+      "prediction-whales/app/whales/page.tsx",
+      "prediction-whales/app/markets/[conditionId]/page.tsx"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
+    "selected_companion_blocks": [
+      "CLIENT-SIDE.md#Core discipline",
+      "CLIENT-SIDE.md#DOM-based XSS",
+      "CLIENT-SIDE.md#Client-side navigation confusion",
+      "CLIENT-SIDE.md#Universal moves",
+      "CLIENT-SIDE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-messaging",
+    "reviewed_paths": [
+      "mentions-leaderboard/src/alerts.ts",
+      "mentions-leaderboard/src/api/positions.ts",
+      "mentions-leaderboard/src/kalshi.ts",
+      "mentions-leaderboard/src/main.ts",
+      "mentions-leaderboard/src/telegram.ts",
+      "mentions-leaderboard/src/utils/discord.ts",
+      "prediction-whales/app/signals-table.tsx",
+      "prediction-whales/app/ui.tsx",
+      "prediction-whales/lib/format.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-messaging",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/alerts.ts",
+          "mentions-leaderboard/src/telegram.ts",
+          "mentions-leaderboard/src/api/positions.ts"
+        ],
+        "invariant": "Third-party strings (title, outcome, trader name) reaching Telegram parse_mode HTML are entity-escaped",
+        "method": "source",
+        "result": "signalEvents/exitEvents/followEvents pass title, outcome and username/name through escapeHtml (& < >); only href values are unescaped: conditionId and SITE_URL are interpolated into <a href=\"...\">, outcome is encodeURIComponent'd. conditionId comes from Polymarket and is not hex-validated in alerts.ts, so a quote in it would break the attribute; requires Polymarket to emit a malformed id and injection is limited to Telegram's small allowed-tag set: hardening only.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-messaging",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/utils/discord.ts"
+        ],
+        "invariant": "Discord webhook text built from market titles/trader names cannot ping or hijack the channel",
+        "method": "source",
+        "result": "Titles/outcomes/usernames are placed unescaped in embed description and field values; only Discord markdown/link formatting can be injected. Embeds do not trigger @everyone/@here pings; the webhook URL comes from operator env. Cosmetic spoofing in the operator's own channel: hardening only.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-messaging",
+        "reviewed_paths": [
+          "prediction-whales/lib/format.ts",
+          "prediction-whales/app/signals-table.tsx",
+          "prediction-whales/app/ui.tsx",
+          "mentions-leaderboard/src/main.ts",
+          "mentions-leaderboard/src/kalshi.ts"
+        ],
+        "invariant": "Third-party strings in React/URLs/CSV cannot execute script or formulas",
+        "method": "source",
+        "result": "React renders text via JSX escaping; no dangerouslySetInnerHTML in prediction-whales/app. Hrefs are server-built with fixed https prefixes (tradeUrl = https://polymarket.com/event/<slug>, Kalshi url = https://kalshi.com/markets/<series>), so no javascript: scheme; links use rel=noopener noreferrer. img src from Polymarket icon field allows at most a tracking pixel to visitors. toCsv prefixes string cells starting with = + - @ with apostrophe and RFC4180-quotes them; does not prefix leading tab/CR, a minor gap in an already minor path.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-messaging",
+    "_hardening": [
+      "mentions-leaderboard/src/alerts.ts market(): conditionId and SITE_URL are interpolated into an HTML href attribute without escapeHtml or a 0x-hex check; validate conditionId with /^0x[0-9a-f]+$/ or escape the attribute value.",
+      "mentions-leaderboard/src/utils/discord.ts: titles/outcomes/usernames are unescaped, so markdown or link spoofing in the operator Discord channel is possible (embeds do not ping); escape markdown characters and set allowed_mentions {parse:[]}.",
+      "prediction-whales/lib/format.ts toCsv: the formula-prefix regex omits leading tab and CR (OWASP CSV-injection list); add \\t and \\r to the character class.",
+      "mentions-leaderboard/src/db.ts telegram_links has no UNIQUE on chat_id, so one chat can be linked to several user_ids; each user's own redeem requires their own code, so no privilege gain, but /stop unlinks all of them."
+    ]
+  },
+  {
+    "coverage_id": "mentions-leaderboard%2Fsrc%2Fmain.ts%23background%20jobs::mentions-leaderboard%2Fsrc%2Fapi%2Fpositions.ts%23outbound%20URL%20construction::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Resource%20and%20file%20handling",
+    "canonical_refs": {
+      "surface": "mentions-leaderboard/src/main.ts#background jobs",
+      "boundary": "mentions-leaderboard/src/api/positions.ts#outbound URL construction",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Resource and file handling"
+    },
+    "surface": "Background workers and outbound fetches (refresh, stats, monitor, follow alerts, Kalshi/Anthropic, Telegram poll)",
+    "boundary": "Third-party and stored values in outbound URLs; operator spend",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Resource and file handling (SSRF, request-URL construction, spend)",
+    "starting_paths": [
+      "mentions-leaderboard/src/main.ts",
+      "mentions-leaderboard/src/api/positions.ts",
+      "mentions-leaderboard/src/kalshi.ts",
+      "mentions-leaderboard/src/monitor.ts",
+      "mentions-leaderboard/src/alerts.ts",
+      "mentions-leaderboard/src/telegram.ts",
+      "mentions-leaderboard/src/server.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Resource and file handling",
+    "selected_companion_blocks": [
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "Anthropic call in src/kalshi.ts only picks from a fixed list with no tools; spend is covered here"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "deferred",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": [
+      "quick_profile_final_critic: no unit checked outbound URL construction (src/api/positions.ts, src/kalshi.ts), Anthropic spend (kalshi.ts max_tokens 4000) or worker loops; POST /api/watchlist conditionId/outcome/username are unvalidated and later used by monitor and alert workers"
+    ]
+  },
+  {
+    "coverage_id": "mentions-leaderboard%2Fsrc%2Fserver.ts%23%2Fapi%20input%20parameters::mentions-leaderboard%2Fsrc%2Fdb.ts%23parameterised%20queries::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Injection",
+    "canonical_refs": {
+      "surface": "mentions-leaderboard/src/server.ts#/api input parameters",
+      "boundary": "mentions-leaderboard/src/db.ts#parameterised queries",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Injection"
+    },
+    "surface": "Signals API /api query, path and body parameters",
+    "boundary": "Parameters reaching SQLite and Polymarket fetches",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Injection (SQL, parameter and path injection, input validation)",
+    "starting_paths": [
+      "mentions-leaderboard/src/server.ts",
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/api/positions.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "covered by the output-encoding Injection unit"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "deferred",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": [
+      "quick_profile_final_critic: history, watchlist POST/DELETE, moves, analytics, leaderboard and alerts/follows routes have no recorded check of parameter types, clamping, array-valued query parameters or SQL construction"
+    ]
+  },
+  {
+    "coverage_id": "mentions-leaderboard%2Fsrc%2Fserver.ts%23%2Fapi::mentions-leaderboard%2Fsrc%2Fserver.ts%23x-api-key%20middleware::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "mentions-leaderboard/src/server.ts#/api",
+      "boundary": "mentions-leaderboard/src/server.ts#x-api-key middleware",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Signals API internal routes",
+    "boundary": "Shared API_KEY gate",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "mentions-leaderboard/src/server.ts",
+      "mentions-leaderboard/src/db.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-api",
+    "reviewed_paths": [
+      "mentions-leaderboard/Dockerfile",
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/server.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-api",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/server.ts",
+          "mentions-leaderboard/Dockerfile"
+        ],
+        "invariant": "Every /api/* route is reachable only with the shared API_KEY; no route is registered before the gate or outside the /api prefix that exposes the same data.",
+        "method": "source",
+        "result": "Gate app.use('/api') at server.ts:133, registered after /health and before every /api route; length check plus timingSafeEqual. Only /health is unauthenticated (refresh timestamps only). Express mount and routes are case-insensitive, so /API/... hits the gate. Fail-open branch (empty API_KEY) reachable only when NODE_ENV=development; startup throws otherwise (lines 35-37); Dockerfile sets NODE_ENV=production. /v1 accepts x-api-key only as a customer key looked up by hash.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-api",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/server.ts",
+          "mentions-leaderboard/src/db.ts"
+        ],
+        "invariant": "Per-user resources (keys, alerts, follows, Telegram link) are bound to the caller-supplied userId; no parameter lets one user act on another's records beyond the documented trust in the website server.",
+        "method": "source",
+        "result": "userIdOf validates UUID on query or body; DB queries are parameterised and scoped by user_id. revokeApiKeys filters on user_id AND prefix (test asserts another user's prefix revokes nothing). 3-key and 20-follow caps enforced in synchronous better-sqlite3 code (no race). Array/object userId fails the regex. Empty prefix revokes all of the same user's keys only. userId trusted by design behind the shared key.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-api",
+    "_hardening": [
+      "server.ts:499 badKeys.clear() above 10,000 IPs resets every IP's failure counter; only reachable with 10k+ source IPs and 192-bit keys make guessing infeasible anyway.",
+      "server.ts:517 /v1 rate-limit accounting is per key hash; a customer with 3 keys gets 3x60/min and revoke-then-recreate gives a fresh window. Bounded by the 3-key cap; does not cross users.",
+      "server.ts:133-139: if NODE_ENV=development is ever set in a deployed environment, the whole /api surface (including key creation for arbitrary userIds) is open. Consider refusing to start when NODE_ENV=development is combined with a non-loopback bind.",
+      "server.ts:125 unauthenticated /health discloses last refresh timestamps per market (low-value).",
+      "The /v1 key lookup does not check the owner's current plan; entitlement depends entirely on the Stripe webhook revoking keys, so a missed webhook leaves keys live until the next sync."
+    ]
+  },
+  {
+    "coverage_id": "mentions-leaderboard%2Fsrc%2Fserver.ts%23%2Fv1::mentions-leaderboard%2Fsrc%2Fdb.ts%23api%20key%20lookup::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "mentions-leaderboard/src/server.ts#/v1",
+      "boundary": "mentions-leaderboard/src/db.ts#api key lookup",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "Paid customer API",
+    "boundary": "Per-customer hashed key and limiters",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "mentions-leaderboard/src/server.ts",
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/api-keys.test.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+      "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-api",
+    "reviewed_paths": [
+      "mentions-leaderboard/src/api-keys.test.ts",
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/server.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-api",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/db.ts",
+          "mentions-leaderboard/src/api-keys.test.ts"
+        ],
+        "invariant": "Customer API keys are unguessable, stored only as hashes, shown once, and revoked keys stop working immediately.",
+        "method": "source",
+        "result": "Keys are pw_ + 24 bytes crypto.randomBytes (192 bits); only SHA-256 hash stored (adequate for high-entropy secrets). useApiKey does an indexed UPDATE ... WHERE key_hash=? AND revoked_at IS NULL: no revocation cache, no comparison timing issue. Prefix is a UNIQUE 42-bit label, not used for auth. listApiKeys/createApiKey never return hashes; error handler returns generic JSON; no code logs keys.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-api",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/server.ts"
+        ],
+        "invariant": "/v1 limiters bound invalid-key guessing and per-key volume without letting one principal consume another's allocation.",
+        "method": "source",
+        "result": "Bad-key limiter per req.ip (20 failures/min) runs before lookup; trust proxy 1 only in production. Windows keyed by key hash, so one customer cannot consume another's budget. Guessing infeasible at 192 bits. Limiters in memory, reset on restart (acknowledged shortcut). /v1 serves only signalsHandler and trackRecordHandler.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-api",
+    "_hardening": [
+      "server.ts:499 badKeys.clear() above 10,000 IPs resets every IP's failure counter; only reachable with 10k+ source IPs and 192-bit keys make guessing infeasible anyway.",
+      "server.ts:517 /v1 rate-limit accounting is per key hash; a customer with 3 keys gets 3x60/min and revoke-then-recreate gives a fresh window. Bounded by the 3-key cap; does not cross users.",
+      "server.ts:133-139: if NODE_ENV=development is ever set in a deployed environment, the whole /api surface (including key creation for arbitrary userIds) is open. Consider refusing to start when NODE_ENV=development is combined with a non-loopback bind.",
+      "server.ts:125 unauthenticated /health discloses last refresh timestamps per market (low-value).",
+      "The /v1 key lookup does not check the owner's current plan; entitlement depends entirely on the Stripe webhook revoking keys, so a missed webhook leaves keys live until the next sync."
+    ]
+  },
+  {
+    "coverage_id": "mentions-leaderboard%2Fsrc%2Fserver.ts%23POST%20%2Fapi%2Falerts%2Flink::mentions-leaderboard%2Fsrc%2Fdb.ts%23telegram%20lifecycle::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Business%20logic",
+    "canonical_refs": {
+      "surface": "mentions-leaderboard/src/server.ts#POST /api/alerts/link",
+      "boundary": "mentions-leaderboard/src/db.ts#telegram lifecycle",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "Telegram alert and follow lifecycle on downgrade, unlink and re-link",
+    "boundary": "Plan entitlement versus telegram_codes, telegram_links and follows",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Business logic (lifecycle and revocation completeness)",
+    "starting_paths": [
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/alerts.ts",
+      "mentions-leaderboard/src/server.ts",
+      "prediction-whales/lib/stripe.ts",
+      "prediction-whales/app/account-actions.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Universal moves",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Validation rules"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "deferred",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": [
+      "quick_profile_final_critic: follow-alert worker behaviour for a lapsed user's remaining follows, the POST /api/alerts/link path and the non-unique chat_id link edge were not checked"
+    ]
+  },
+  {
+    "coverage_id": "mentions-leaderboard%2Fsrc%2Ftelegram.ts%23getUpdates::mentions-leaderboard%2Fsrc%2Fdb.ts%23redeemLinkCode::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "mentions-leaderboard/src/telegram.ts#getUpdates",
+      "boundary": "mentions-leaderboard/src/db.ts#redeemLinkCode",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Telegram bot messages",
+    "boundary": "Telegram chat to account link",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "mentions-leaderboard/src/telegram.ts",
+      "mentions-leaderboard/src/server.ts",
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/alerts.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Universal moves",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-messaging",
+    "reviewed_paths": [
+      "mentions-leaderboard/src/alerts.ts",
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/server.ts",
+      "mentions-leaderboard/src/telegram.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-messaging",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/telegram.ts",
+          "mentions-leaderboard/src/server.ts",
+          "mentions-leaderboard/src/db.ts",
+          "mentions-leaderboard/src/alerts.ts"
+        ],
+        "invariant": "A Telegram chat gains alert authority for a user only by redeeming that user's one-time unexpired code; /stop and unlink affect only the caller's own chat or the authenticated user",
+        "method": "source",
+        "result": "botReply routes only /start <code> and /stop from a Telegram-server-supplied chat id. redeemLinkCode requires a code with created_at within the last 3600s; code is randomBytes(12) base64url (96 bits, not guessable); redeem and delete run in one transaction (single use); createLinkCode deletes the user's older codes. user_id comes from the stored code row, never from message text. /stop deletes only the row with the sender's own chat_id. Peer identity is the Telegram-authenticated chat id. No per-chat attempt limiter on redeem, but 96-bit codes make guessing infeasible. Pro enforcement is upstream (website and webhook unlink).",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-messaging",
+    "_hardening": [
+      "mentions-leaderboard/src/alerts.ts market(): conditionId and SITE_URL are interpolated into an HTML href attribute without escapeHtml or a 0x-hex check; validate conditionId with /^0x[0-9a-f]+$/ or escape the attribute value.",
+      "mentions-leaderboard/src/utils/discord.ts: titles/outcomes/usernames are unescaped, so markdown or link spoofing in the operator Discord channel is possible (embeds do not ping); escape markdown characters and set allowed_mentions {parse:[]}.",
+      "prediction-whales/lib/format.ts toCsv: the formula-prefix regex omits leading tab and CR (OWASP CSV-injection list); add \\t and \\r to the character class.",
+      "mentions-leaderboard/src/db.ts telegram_links has no UNIQUE on chat_id, so one chat can be linked to several user_ids; each user's own redeem requires their own code, so no privilege gain, but /stop unlinks all of them."
+    ]
+  },
+  {
+    "coverage_id": "prediction-whales%23repository%20and%20config::mentions-leaderboard%2Fsrc%2Fserver.ts%23startup%20env%20checks::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Obvious%20things",
+    "canonical_refs": {
+      "surface": "prediction-whales#repository and config",
+      "boundary": "mentions-leaderboard/src/server.ts#startup env checks",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Obvious things"
+    },
+    "surface": "Repository, env and deploy config (both repos)",
+    "boundary": "Secrets, debug modes and exposed endpoints",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Obvious things",
+    "starting_paths": [
+      "prediction-whales/.gitignore",
+      "prediction-whales/.env.example",
+      "prediction-whales/next.config.ts",
+      "prediction-whales/lib/plan.ts",
+      "mentions-leaderboard/.gitignore",
+      "mentions-leaderboard/.env.example",
+      "mentions-leaderboard/Dockerfile",
+      "mentions-leaderboard/src/server.ts",
+      "mentions-leaderboard/src/backup.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Obvious things",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-leak",
+    "reviewed_paths": [
+      "mentions-leaderboard/.dockerignore",
+      "mentions-leaderboard/.env.example",
+      "mentions-leaderboard/.gitignore",
+      "mentions-leaderboard/Dockerfile",
+      "mentions-leaderboard/src/backup.ts",
+      "mentions-leaderboard/src/health.ts",
+      "mentions-leaderboard/src/server.ts",
+      "prediction-whales/.env.example",
+      "prediction-whales/.gitignore",
+      "prediction-whales/TODO.md",
+      "prediction-whales/lib/plan.ts",
+      "prediction-whales/next.config.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-leak",
+        "reviewed_paths": [
+          "prediction-whales/.gitignore",
+          "prediction-whales/.env.example",
+          "prediction-whales/TODO.md",
+          "mentions-leaderboard/.gitignore",
+          "mentions-leaderboard/.dockerignore",
+          "mentions-leaderboard/.env.example",
+          "mentions-leaderboard/Dockerfile"
+        ],
+        "invariant": "No secrets or env files are tracked or baked into the image, and ignore rules cover them",
+        "method": "source",
+        "result": "Both .gitignore files cover .env* except .env.example; git ls-files lists only .env.example; no history for .env/.env.local. Grep for sk_live, whsec_, JWT prefixes, PEM headers, Telegram tokens and Discord webhook URLs found no hardcoded secrets. .dockerignore excludes .env*, data, .git; Dockerfile copies only package files, tsconfig and src. No USER directive (runs as root): hardening.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-leak",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/server.ts",
+          "mentions-leaderboard/src/health.ts",
+          "prediction-whales/lib/plan.ts",
+          "prediction-whales/next.config.ts"
+        ],
+        "invariant": "Dev and debug modes are gated off in production, and unauthenticated endpoints and error output expose nothing sensitive",
+        "method": "source",
+        "result": "API_KEY unset throws unless NODE_ENV=development; Dockerfile sets production. /api bypass only when API_KEY empty (development only). DEV_UNLOCK_PRO ignored in production. Only unauthenticated route is /health (refresh timestamps). No CORS middleware or wildcard origin. Final Express error handler returns generic JSON; 404 handler present. No eval/Function/child_process/dynamic import. allowedDevOrigins is dev-only.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-leak",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/backup.ts"
+        ],
+        "invariant": "The backup path does not expose data to a lower-privilege principal",
+        "method": "source",
+        "result": "CLI-only VACUUM INTO under DATA_DIR/backups; no HTTP route; path from fixed prefix and ISO timestamp, no user input.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-leak",
+    "_hardening": [
+      "mentions-leaderboard/Dockerfile has no USER directive, so the API runs as root; add USER node and chown /data.",
+      "prediction-whales/app/page.tsx LiveStats and the TopBoard total use the ungated list, so the Free home page shows live signal, whale and capital counts including signals under 4h (aggregate only).",
+      "prediction-whales/app/track-record/page.tsx summary tiles and byBand/byMarket breakdowns include open signals under 4h while the table filters them (aggregate only).",
+      "prediction-whales/app/whales/[wallet]/page.tsx and app/markets/[conditionId]/page.tsx show Free users live top-5 positions and holders (public upstream data that hints at fresh signals).",
+      "mentions-leaderboard /health is unauthenticated and returns refresh timestamps (low sensitivity).",
+      "prediction-whales/.env.local exists locally (gitignored, untracked, not read); confirm it never ships in a deploy bundle such as a Vercel CLI upload."
+    ]
+  },
+  {
+    "coverage_id": "prediction-whales%2Fapp%23gated%20pages::prediction-whales%2Flib%2Fplan.ts%23gateSignals::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Feature%20abuse%20and%20data%20leakage",
+    "canonical_refs": {
+      "surface": "prediction-whales/app#gated pages",
+      "boundary": "prediction-whales/lib/plan.ts#gateSignals",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Feature abuse and data leakage"
+    },
+    "surface": "Free/Pro gated pages and API reads",
+    "boundary": "Free delay and row limits",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Feature abuse and data leakage",
+    "starting_paths": [
+      "prediction-whales/lib/plan.ts",
+      "prediction-whales/lib/signals.ts",
+      "prediction-whales/app/signals",
+      "prediction-whales/app/moves",
+      "prediction-whales/app/analytics",
+      "prediction-whales/app/leaderboard",
+      "prediction-whales/app/track-record",
+      "prediction-whales/app/whales",
+      "prediction-whales/app/markets",
+      "prediction-whales/app/page.tsx",
+      "prediction-whales/app/top-board.tsx",
+      "prediction-whales/app/signals-table.tsx",
+      "prediction-whales/app/moves/moves-feed.tsx",
+      "mentions-leaderboard/src/server.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Feature abuse and data leakage",
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Universal moves",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-leak",
+    "reviewed_paths": [
+      "mentions-leaderboard/src/server.ts",
+      "prediction-whales/app/analytics/page.tsx",
+      "prediction-whales/app/leaderboard/page.tsx",
+      "prediction-whales/app/markets/[conditionId]/page.tsx",
+      "prediction-whales/app/moves/page.tsx",
+      "prediction-whales/app/page.tsx",
+      "prediction-whales/app/signals/page.tsx",
+      "prediction-whales/app/track-record/page.tsx",
+      "prediction-whales/app/whales/[wallet]/page.tsx",
+      "prediction-whales/app/whales/page.tsx",
+      "prediction-whales/lib/plan.ts",
+      "prediction-whales/lib/signals.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-leak",
+        "reviewed_paths": [
+          "prediction-whales/lib/plan.ts",
+          "prediction-whales/lib/signals.ts",
+          "prediction-whales/app/page.tsx",
+          "prediction-whales/app/signals/page.tsx",
+          "prediction-whales/app/moves/page.tsx",
+          "prediction-whales/app/whales/page.tsx",
+          "prediction-whales/app/leaderboard/page.tsx"
+        ],
+        "invariant": "Free viewers receive only signals older than 4h and at most 10, filtered on the server before any client component or cache serves them",
+        "method": "source",
+        "result": "getSignals() is a shared 'use cache' of the ungated list with no viewer-specific data; gateSignals()/getViewer() run per request after it. Home Board, Signals page, Whales aggregate and Leaderboard signal counts all pass through gateSignals(...pro). Moves filters minutesAgo >= 4h server-side before the client feed. No ungated rows reach the browser.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-leak",
+        "reviewed_paths": [
+          "prediction-whales/app/analytics/page.tsx",
+          "prediction-whales/app/track-record/page.tsx",
+          "mentions-leaderboard/src/server.ts"
+        ],
+        "invariant": "Analytics and track-record data for Free ends at the delay boundary",
+        "method": "source",
+        "result": "Analytics passes delayHours=4 for Free; the API clamps 0-24 and ends every aggregate window at now minus the delay. Free track-record rows go through publicTrackRecord. Summary stats are computed over all signals including those under 4h: aggregate-only, no market identity, hardening.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-leak",
+        "reviewed_paths": [
+          "prediction-whales/app/whales/[wallet]/page.tsx",
+          "prediction-whales/app/markets/[conditionId]/page.tsx",
+          "prediction-whales/lib/signals.ts"
+        ],
+        "invariant": "Trader and market pages do not reveal Pro-only signals or moves to Free",
+        "method": "source",
+        "result": "Signals filtered to the Free-visible key set; trades and moves filtered by the 4h delay and sliced to 5. Positions and holders are live but row-limited; public Polymarket data, not the gated feed: hardening.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-leak",
+    "_hardening": [
+      "mentions-leaderboard/Dockerfile has no USER directive, so the API runs as root; add USER node and chown /data.",
+      "prediction-whales/app/page.tsx LiveStats and the TopBoard total use the ungated list, so the Free home page shows live signal, whale and capital counts including signals under 4h (aggregate only).",
+      "prediction-whales/app/track-record/page.tsx summary tiles and byBand/byMarket breakdowns include open signals under 4h while the table filters them (aggregate only).",
+      "prediction-whales/app/whales/[wallet]/page.tsx and app/markets/[conditionId]/page.tsx show Free users live top-5 positions and holders (public upstream data that hints at fresh signals).",
+      "mentions-leaderboard /health is unauthenticated and returns refresh timestamps (low sensitivity).",
+      "prediction-whales/.env.local exists locally (gitignored, untracked, not read); confirm it never ships in a deploy bundle such as a Vercel CLI upload."
+    ]
+  },
+  {
+    "coverage_id": "prediction-whales%2Fapp%2Faccount-actions.ts%23server%20actions::prediction-whales%2Flib%2Fplan.ts%23getViewer::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "prediction-whales/app/account-actions.ts#server actions",
+      "boundary": "prediction-whales/lib/plan.ts#getViewer",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Website server actions (account, keys, alerts, follows)",
+    "boundary": "Session principal from getViewer",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "prediction-whales/app/account-actions.ts",
+      "prediction-whales/lib/plan.ts",
+      "prediction-whales/lib/signals.ts",
+      "prediction-whales/proxy.ts",
+      "mentions-leaderboard/src/server.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+      "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [
+      {
+        "wave": 1,
+        "status": "covered",
+        "agent_id": "h-web-auth",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/db.ts",
+          "mentions-leaderboard/src/server.ts",
+          "prediction-whales/app/account-actions.ts",
+          "prediction-whales/lib/plan.ts",
+          "prediction-whales/lib/signals.ts",
+          "prediction-whales/proxy.ts"
+        ],
+        "local_checks": [
+          {
+            "agent_id": "h-web-auth",
+            "reviewed_paths": [
+              "prediction-whales/app/account-actions.ts",
+              "prediction-whales/lib/plan.ts",
+              "prediction-whales/proxy.ts"
+            ],
+            "invariant": "Every state-changing server action derives userId from the verified session and never from client input, and the plan gate matches the operation",
+            "method": "source",
+            "result": "All actions take userId only from viewer.user.id. createKey requires viewer.api; connect/save/disconnect/follow/unfollow go through proUser (login then pro). revokeKey needs only a session, correctly scoped server-side to the viewer's own keys. No path lets a request body override the principal. proxy.ts does no access control; pages and actions call getViewer(), so no parallel weaker path.",
+            "artifact": null
+          },
+          {
+            "agent_id": "h-web-auth",
+            "reviewed_paths": [
+              "mentions-leaderboard/src/server.ts",
+              "mentions-leaderboard/src/db.ts",
+              "prediction-whales/lib/signals.ts"
+            ],
+            "invariant": "API-side key/alert/follow routes act only on the website-sent userId, and the shared-key gate covers all of /api",
+            "method": "source",
+            "result": "app.use('/api') checks x-api-key with timingSafeEqual and fails closed unless NODE_ENV=development. Routes use userIdOf (UUID regex) and scope SQL by user_id. The API trusts the website-supplied userId by design. unfollowWhale passes an unvalidated wallet to revalidatePath; only Pro users reach it; same-site cache invalidation only.",
+            "artifact": null
+          },
+          {
+            "agent_id": "h-web-auth",
+            "reviewed_paths": [
+              "prediction-whales/lib/plan.ts"
+            ],
+            "invariant": "getViewer pro/api flags come only from the session-bound subscriptions row, and the dev unlock is off in production",
+            "method": "source",
+            "result": "getClaims verifies the JWT signature locally; subscriptions is read with the user's RLS-scoped client. DEV_UNLOCK_PRO ignored when NODE_ENV=production.",
+            "artifact": null
+          }
+        ],
+        "result_fingerprints": [],
+        "unresolved": [],
+        "reassignment_reason": "selected WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF and #Session fixation and invalidation were never checked: no check of Next server-action Origin/Host enforcement, next.config.ts allowedOrigins or cookie SameSite, and the hunter noted session invalidation was unassigned; prediction-whales/app/account/page.tsx unauthenticated access not explicitly checked"
+      }
+    ],
+    "wave": 2,
+    "status": "deferred",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": [
+      "quick_profile_final_critic: CSRF (server-action origin checks) and session invalidation/fixation were selected but not checked; quick profile allows no second hunter wave"
+    ],
+    "_hunter": "h-web-auth",
+    "_hardening": [
+      "prediction-whales/lib/plan.ts safePath is not idempotent: dot-segment inputs such as '/.//evil.com' likely normalize to '//evil.com'; unexploitable today only because callers apply safePath twice. Return the fallback when the result starts with '//' and add tests for '/.//evil.com' and '/..//evil.com' (source reasoning from the WHATWG URL spec, not executed).",
+      "The /api/waitlist INSERT has no row cap or per-source rate limit; add an IP rate limit at the website or API, or a row cap.",
+      "sendMagicLink has no app-level throttle; it relies on Supabase auth rate limits and email quota (not visible in repo), so anyone can trigger emails to arbitrary addresses and burn the quota.",
+      "unfollowWhale passes an unvalidated wallet into revalidatePath and the API query; validate with the 0x[0-9a-fA-F]{40} regex like followWhale.",
+      "startApiCheckout can open a second subscription if the DB row shows active without a stripe_subscription_id (billing edge case).",
+      "getClaims accepts a JWT locally until it expires, so sign-out or revocation is not immediate for pro-gated server actions (session invalidation was not assigned to a unit)."
+    ]
+  },
+  {
+    "coverage_id": "prediction-whales%2Fapp%2Faccount-actions.ts%23server%20actions::prediction-whales%2Flib%2Fplan.ts%23getViewer::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Business%20logic",
+    "canonical_refs": {
+      "surface": "prediction-whales/app/account-actions.ts#server actions",
+      "boundary": "prediction-whales/lib/plan.ts#getViewer",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "Website server actions (account, keys, alerts, follows)",
+    "boundary": "Session principal from getViewer",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Business logic (checkout, upgrade, portal)",
+    "starting_paths": [
+      "prediction-whales/app/account-actions.ts",
+      "prediction-whales/lib/stripe.ts",
+      "prediction-whales/lib/plan.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-web-auth",
+    "reviewed_paths": [
+      "prediction-whales/app/account-actions.ts",
+      "prediction-whales/lib/stripe.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-web-auth",
+        "reviewed_paths": [
+          "prediction-whales/app/account-actions.ts",
+          "prediction-whales/lib/stripe.ts"
+        ],
+        "invariant": "Checkout, API upgrade and portal cannot obtain a plan without payment, bind a Stripe customer/subscription to another user, or skip the past_due guard",
+        "method": "source",
+        "result": "Customer id looked up or created per session user and saved with ignoreDuplicates. Portal uses only the viewer's own customer. Price ids come from server env. API upgrade updates only the viewer's stored subscription after re-checking its live Stripe status, with pending_if_incomplete. Plan state is granted only by the webhook. Remaining double-subscription window is a billing edge, not a security boundary.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-web-auth",
+    "_hardening": [
+      "prediction-whales/lib/plan.ts safePath is not idempotent: dot-segment inputs such as '/.//evil.com' likely normalize to '//evil.com'; unexploitable today only because callers apply safePath twice. Return the fallback when the result starts with '//' and add tests for '/.//evil.com' and '/..//evil.com' (source reasoning from the WHATWG URL spec, not executed).",
+      "The /api/waitlist INSERT has no row cap or per-source rate limit; add an IP rate limit at the website or API, or a row cap.",
+      "sendMagicLink has no app-level throttle; it relies on Supabase auth rate limits and email quota (not visible in repo), so anyone can trigger emails to arbitrary addresses and burn the quota.",
+      "unfollowWhale passes an unvalidated wallet into revalidatePath and the API query; validate with the 0x[0-9a-fA-F]{40} regex like followWhale.",
+      "startApiCheckout can open a second subscription if the DB row shows active without a stripe_subscription_id (billing edge case).",
+      "getClaims accepts a JWT locally until it expires, so sign-out or revocation is not immediate for pro-gated server actions (session invalidation was not assigned to a unit)."
+    ]
+  },
+  {
+    "coverage_id": "prediction-whales%2Fapp%2Factions.ts%23joinWaitlist::mentions-leaderboard%2Fsrc%2Fserver.ts%23POST%20%2Fapi%2Fwaitlist::profile%2Fquick%2Fall-in-scope-subsystems::RESOURCE-EXHAUSTION-AND-AVAILABILITY.md%23Pre-authentication%20work%20imbalance",
+    "canonical_refs": {
+      "surface": "prediction-whales/app/actions.ts#joinWaitlist",
+      "boundary": "mentions-leaderboard/src/server.ts#POST /api/waitlist",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance"
+    },
+    "surface": "Unauthenticated waitlist and magic-link requests",
+    "boundary": "No principal: unauthenticated work",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Pre-authentication work imbalance",
+    "starting_paths": [
+      "prediction-whales/app/actions.ts",
+      "prediction-whales/app/account-actions.ts",
+      "prediction-whales/app/waitlist.tsx",
+      "mentions-leaderboard/src/server.ts",
+      "mentions-leaderboard/src/db.ts"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-web-auth",
+    "reviewed_paths": [
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/server.ts",
+      "prediction-whales/app/account-actions.ts",
+      "prediction-whales/app/actions.ts",
+      "prediction-whales/app/waitlist.tsx"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-web-auth",
+        "reviewed_paths": [
+          "prediction-whales/app/actions.ts",
+          "prediction-whales/app/account-actions.ts",
+          "prediction-whales/app/waitlist.tsx",
+          "mentions-leaderboard/src/server.ts",
+          "mentions-leaderboard/src/db.ts"
+        ],
+        "invariant": "Unauthenticated waitlist and magic-link requests do not impose unbounded shared cost relative to requester effort",
+        "method": "source",
+        "result": "joinWaitlist: regex check, one API call, one INSERT OR IGNORE; email capped at 254 chars, JSON body at Express's 100kb default; no fan-out or heavy CPU. Only retained resource is one row per distinct email (no cap or rate limit): hardening. sendMagicLink does one Supabase signInWithOtp; throttling is Supabase-side config not visible in repo.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-web-auth",
+    "_hardening": [
+      "prediction-whales/lib/plan.ts safePath is not idempotent: dot-segment inputs such as '/.//evil.com' likely normalize to '//evil.com'; unexploitable today only because callers apply safePath twice. Return the fallback when the result starts with '//' and add tests for '/.//evil.com' and '/..//evil.com' (source reasoning from the WHATWG URL spec, not executed).",
+      "The /api/waitlist INSERT has no row cap or per-source rate limit; add an IP rate limit at the website or API, or a row cap.",
+      "sendMagicLink has no app-level throttle; it relies on Supabase auth rate limits and email quota (not visible in repo), so anyone can trigger emails to arbitrary addresses and burn the quota.",
+      "unfollowWhale passes an unvalidated wallet into revalidatePath and the API query; validate with the 0x[0-9a-fA-F]{40} regex like followWhale.",
+      "startApiCheckout can open a second subscription if the DB row shows active without a stripe_subscription_id (billing edge case).",
+      "getClaims accepts a JWT locally until it expires, so sign-out or revocation is not immediate for pro-gated server actions (session invalidation was not assigned to a unit)."
+    ]
+  },
+  {
+    "coverage_id": "prediction-whales%2Fapp%2Fapi%2Fstripe%2Fwebhook%2Froute.ts%23POST::prediction-whales%2Flib%2Fstripe.ts%23syncCustomer::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Business%20logic",
+    "canonical_refs": {
+      "surface": "prediction-whales/app/api/stripe/webhook/route.ts#POST",
+      "boundary": "prediction-whales/lib/stripe.ts#syncCustomer",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "Stripe webhook",
+    "boundary": "Subscription sync and revocation",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Business logic",
+    "starting_paths": [
+      "prediction-whales/app/api/stripe/webhook/route.ts",
+      "prediction-whales/lib/stripe.ts",
+      "prediction-whales/lib/plan.ts",
+      "prediction-whales/supabase/migrations",
+      "mentions-leaderboard/src/server.ts",
+      "mentions-leaderboard/src/db.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Universal moves",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "h-billing",
+    "reviewed_paths": [
+      "mentions-leaderboard/src/db.ts",
+      "mentions-leaderboard/src/server.ts",
+      "prediction-whales/app/account-actions.ts",
+      "prediction-whales/app/api/stripe/webhook/route.ts",
+      "prediction-whales/lib/plan.ts",
+      "prediction-whales/lib/stripe.ts",
+      "prediction-whales/supabase/migrations/0001_subscriptions.sql",
+      "prediction-whales/supabase/migrations/0002_api_plan.sql",
+      "prediction-whales/supabase/migrations/0003_subscriptions_rls_initplan.sql"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-billing",
+        "reviewed_paths": [
+          "prediction-whales/app/api/stripe/webhook/route.ts",
+          "prediction-whales/lib/stripe.ts"
+        ],
+        "invariant": "Webhook events are authenticated, order-independent and idempotent; user mapping comes from checkout-set metadata, not attacker input",
+        "method": "source",
+        "result": "constructEvent verifies signature over raw body; 503 when unconfigured. syncCustomer re-lists all of the customer's subscriptions (status all) instead of trusting the event payload, so out-of-order and duplicate delivery converge; upsert keyed on user_id. user_id comes from server-set subscription or customer metadata. Errors return 500 so Stripe retries. One Stripe customer per user via customerFor.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-billing",
+        "reviewed_paths": [
+          "prediction-whales/lib/plan.ts",
+          "prediction-whales/supabase/migrations/0001_subscriptions.sql",
+          "prediction-whales/supabase/migrations/0002_api_plan.sql",
+          "prediction-whales/supabase/migrations/0003_subscriptions_rls_initplan.sql"
+        ],
+        "invariant": "Only the service role can write subscriptions; users cannot self-grant Pro or API plan",
+        "method": "source",
+        "result": "RLS enabled with only a select-own policy and no insert/update/delete policy, so writes require the service role. getViewer reads status and plan through the user's session. Pro limited to active/trialing; past_due and unpaid are Free.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-billing",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/db.ts",
+          "mentions-leaderboard/src/server.ts",
+          "prediction-whales/app/account-actions.ts"
+        ],
+        "invariant": "Downgrade revocation removes every entitlement the lapsed user holds (API keys, Telegram alerts, pending link codes)",
+        "method": "source",
+        "result": "revokeApiKeys revokes all keys. Alerts revocation calls DELETE /api/alerts -> unlinkTelegram, which deletes only the telegram_links row; unexpired telegram_codes rows (1h TTL) and follows remain. redeemLinkCode has no plan check, so a code minted while Pro can relink Telegram after revocation.",
+        "artifact": null
+      },
+      {
+        "agent_id": "v-telegram-code",
+        "reviewed_paths": [
+          "mentions-leaderboard/src/db.ts",
+          "prediction-whales/lib/stripe.ts",
+          "prediction-whales/app/account-actions.ts"
+        ],
+        "invariant": "Independent verification of billing:telegram-link-code-survives-alert-revocation",
+        "method": "source",
+        "result": "Verifier re-read every trace and evidence line and kept needs_validation: path confirmed in source; decisive runtime check blocked (no memory-limited sandbox) and lapse-within-1h is a deployment fact.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "billing:telegram-link-code-survives-alert-revocation"
+    ],
+    "unresolved": [],
+    "_hunter": "h-billing",
+    "_hardening": [
+      "Lost-update window in syncCustomer: two concurrent webhook deliveries each list subscriptions then upsert with no ordering guard; the earlier list can win the write and leave a cancelled user active until another event arrives. Upsert conditionally on a monotonic marker or re-list after the write.",
+      "createKey checks viewer.api then POSTs /api/keys; a webhook revoke landing between check and insert leaves a live key for a lapsed user, because /v1 verifies only revoked_at and not plan. Tiny window; consider making /v1 or key creation consult the plan.",
+      "The webhook handles only customer.subscription.* events; customer.deleted is not handled, so the row stays until a subscription event arrives."
+    ],
+    "_final_decision": {
+      "fingerprint": "billing:telegram-link-code-survives-alert-revocation",
+      "verdict": "needs_validation",
+      "verifier": "v-telegram-code"
+    }
+  },
+  {
+    "coverage_id": "prediction-whales%2Fapp%2Fauth%2Fcallback%2Froute.ts%23GET::prediction-whales%2Flib%2Fplan.ts%23safePath::profile%2Fquick%2Fall-in-scope-subsystems::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "prediction-whales/app/auth/callback/route.ts#GET",
+      "boundary": "prediction-whales/lib/plan.ts#safePath",
+      "subsystem": "profile/quick/all-in-scope-subsystems",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Magic-link callback",
+    "boundary": "Post-sign-in redirect allowlist",
+    "subsystem": "All in-scope subsystems (quick profile)",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "prediction-whales/app/auth/callback/route.ts",
+      "prediction-whales/lib/plan.ts",
+      "prediction-whales/app/login/page.tsx",
+      "prediction-whales/app/login/login-form.tsx"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#OAuth/OIDC request and callback binding",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Peer identity to application-principal confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Untrusted producer treated as control plane",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#DOM-based XSS",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "CLIENT-SIDE.md#Client-side navigation confusion",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Search, cache, and index ACL drift",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+        "reason": "assigned to another coverage unit whose surface carries this boundary"
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "domain not present in source (see architecture.md section 8)"
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-web-auth",
+    "reviewed_paths": [
+      "prediction-whales/app/account-actions.ts",
+      "prediction-whales/app/auth/callback/route.ts",
+      "prediction-whales/app/login/login-form.tsx",
+      "prediction-whales/app/login/page.tsx",
+      "prediction-whales/lib/plan.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-web-auth",
+        "reviewed_paths": [
+          "prediction-whales/app/auth/callback/route.ts",
+          "prediction-whales/lib/plan.ts",
+          "prediction-whales/app/login/page.tsx",
+          "prediction-whales/app/login/login-form.tsx",
+          "prediction-whales/app/account-actions.ts"
+        ],
+        "invariant": "The post-sign-in redirect target is same-site, and the code exchange is bound to the requesting browser",
+        "method": "source",
+        "result": "safePath resolves against a fixed fake origin and falls back on origin change (//x, /\\x, https:, javascript:, whitespace; asserted in lib/plan.test.ts). Redirect only after exchangeCodeForSession succeeds; Supabase SSR defaults to PKCE. Quirk: safePath returns url.pathname, so '/.//evil.com' may normalize to '//evil.com'; not exploitable end to end because sendMagicLink/login page apply safePath first and the callback applies it again, and a crafted callback needs the victim's code and PKCE verifier.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-web-auth",
+    "_hardening": [
+      "prediction-whales/lib/plan.ts safePath is not idempotent: dot-segment inputs such as '/.//evil.com' likely normalize to '//evil.com'; unexploitable today only because callers apply safePath twice. Return the fallback when the result starts with '//' and add tests for '/.//evil.com' and '/..//evil.com' (source reasoning from the WHATWG URL spec, not executed).",
+      "The /api/waitlist INSERT has no row cap or per-source rate limit; add an IP rate limit at the website or API, or a row cap.",
+      "sendMagicLink has no app-level throttle; it relies on Supabase auth rate limits and email quota (not visible in repo), so anyone can trigger emails to arbitrary addresses and burn the quota.",
+      "unfollowWhale passes an unvalidated wallet into revalidatePath and the API query; validate with the 0x[0-9a-fA-F]{40} regex like followWhale.",
+      "startApiCheckout can open a second subscription if the DB row shows active without a stripe_subscription_id (billing edge case).",
+      "getClaims accepts a JWT locally until it expires, so sign-out or revocation is not immediate for pro-gated server actions (session invalidation was not assigned to a unit)."
+    ]
+  }
+]

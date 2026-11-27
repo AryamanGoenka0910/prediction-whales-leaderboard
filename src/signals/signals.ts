@@ -1,5 +1,5 @@
-import type { Signal } from "./main.js";
-import type { Move, TrackedSignal } from "./db.js";
+import type { Signal } from "../main.js";
+import type { Move, TrackedSignal } from "../db.js";
 
 export interface SignalContext {
   tracked:      TrackedSignal[];       // every signal ever flagged

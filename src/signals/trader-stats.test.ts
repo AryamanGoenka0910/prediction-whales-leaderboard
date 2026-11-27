@@ -6,7 +6,7 @@ const dir = "/tmp/pw-test-stats-" + process.pid;
 mkdirSync(dir, { recursive: true });
 process.env.DATA_DIR = dir; // before db.ts loads (trader-stats saves to it), so the real tracker.db is never touched
 const { closedStats, queuedStats, recordStats, wantStats } = await import("./trader-stats.js");
-const { loadTraderStats } = await import("./db.js");
+const { loadTraderStats } = await import("../db.js");
 
 test("the most recently requested board jumps the stats queue; fresh traders are skipped", () => {
   recordStats("0xfresh", []);

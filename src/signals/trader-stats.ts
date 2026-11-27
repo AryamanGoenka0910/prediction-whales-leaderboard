@@ -1,5 +1,5 @@
-import { fetchClosedPositions, type ClosedPosition } from "./api/positions.js";
-import { loadTraderStats, saveTraderStats } from "./db.js";
+import { fetchClosedPositions, type ClosedPosition } from "../polymarket/positions.js";
+import { loadTraderStats, saveTraderStats } from "../db.js";
 
 // Win rate and money won vs lost, from a trader's most recent closed positions (Polymarket returns up to 50)
 export interface TradeStats {

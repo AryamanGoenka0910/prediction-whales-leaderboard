@@ -9,7 +9,7 @@
     "build": "tsc",
     "serve": "tsx src/server.ts",
     "backup": "tsx src/backup.ts",
-    "test": "tsx --test src/utils/fetch.test.ts src/track-record.test.ts src/moves.test.ts src/main.test.ts src/watchlist.test.ts src/api/positions.test.ts src/signals.test.ts src/trader-stats.test.ts src/kalshi.test.ts src/api-keys.test.ts src/alerts.test.ts src/health.test.ts src/backup.test.ts"
+    "test": "tsx --test src/alerts/alerts.test.ts src/api-keys.test.ts src/backup.test.ts src/main.test.ts src/moves.test.ts src/polymarket/positions.test.ts src/signals/kalshi.test.ts src/signals/signals.test.ts src/signals/track-record.test.ts src/signals/trader-stats.test.ts src/utils/fetch.test.ts src/utils/health.test.ts src/watchlist.test.ts"
   },
   "engines": {
     "node": ">=22"

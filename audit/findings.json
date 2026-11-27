@@ -1,0 +1,29 @@
+[
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "billing:telegram-link-code-survives-alert-revocation",
+    "title": "Pending Telegram link code survives subscription-lapse alert revocation and re-links a non-paying user",
+    "description": "When the Stripe webhook sees a user is no longer Pro it calls DELETE /api/alerts, which only deletes the telegram_links row. A link code the user minted while Pro (1 hour TTL) stays in telegram_codes. The lapsed user can press Start with that code inside the hour; redeemLinkCode then re-creates the link with no plan check, and the alert worker (which selects from telegram_links and follows with no plan check) delivers Pro-only Telegram alerts for the user's kept follows. Nothing revokes the link again until a later webhook event for that user. Source review confirms every step; the window is at most 1 hour after code minting and requires an immediate lapse (cancellation or non-payment) inside it. The effect is limited to Telegram alerts for follows already kept (up to 20), and the actor is the plan-lapsed user themself.",
+    "claimed_root_cause": "unlinkTelegram({userId}) deletes only the telegram_links row, not the user's outstanding telegram_codes, and redeemLinkCode and the alert worker have no plan knowledge, so entitlement is enforced only at link creation on the website and by the one-shot revoke in the webhook.",
+    "trace": [
+      {"kind": "entrypoint", "file": "prediction-whales/app/account-actions.ts", "line": 130, "scope": "connectTelegram", "description": "A Pro user (proUser guard) requests a link; the API mints a 1h code via createLinkCode."},
+      {"kind": "propagation", "file": "prediction-whales/lib/stripe.ts", "line": 67, "scope": "syncCustomer", "description": "After the lapse, revokeAlerts(userId) issues DELETE /api/alerts?userId when status is not in GRANTS_PRO."},
+      {"kind": "propagation", "file": "mentions-leaderboard/src/db.ts", "line": 514, "scope": "unlinkTelegram", "description": "Deletes only the telegram_links row for the user; telegram_codes and follows remain."},
+      {"kind": "sink", "file": "mentions-leaderboard/src/db.ts", "line": 475, "scope": "redeemLinkCode", "description": "The unexpired code is still accepted and upserts telegram_links for the now non-paying user with no plan check; the alert worker then delivers to the chat."}
+    ],
+    "evidence": [
+      {"file": "mentions-leaderboard/src/db.ts", "line": 514, "description": "unlinkTelegram deletes only from telegram_links (by userId or chatId)."},
+      {"file": "mentions-leaderboard/src/db.ts", "line": 476, "description": "redeemLinkCode selects the code by value and age only, with no entitlement check, then upserts telegram_links."},
+      {"file": "mentions-leaderboard/src/db.ts", "line": 492, "description": "getAlertUsers selects from telegram_links with no plan check; getFollows (line 521) joins follows to telegram_links, also with no plan check."},
+      {"file": "mentions-leaderboard/src/db.ts", "line": 469, "description": "createLinkCode deletes only the same user's old codes and expired codes; nothing deletes codes on unlink."},
+      {"file": "prediction-whales/lib/stripe.ts", "line": 67, "description": "revokeAlerts is called only inside syncCustomer, the single enforcement point after link creation."}
+    ],
+    "blockers": [
+      "Target execution is unavailable: the host cannot OS-enforce a per-process memory limit, so the bounded local check on createLinkCode, unlinkTelegram and redeemLinkCode was not run.",
+      "Deployment fact: whether a subscription can lapse within 1 hour of code minting in practice; cancel-at-period-end keeps the status active, so an effective exploit needs immediate cancellation or non-payment inside the TTL window."
+    ],
+    "validation_plan": {
+      "local": "In a scratch DATA_DIR with a dummy UUID and no network: call createLinkCode(uid), then unlinkTelegram({userId: uid}), then redeemLinkCode(code, 123). Expect a non-null uid returned, a telegram_links row present for uid, and getAlertUsers() including it. Run inside a sandbox that enforces a memory limit."
+    }
+  }
+]

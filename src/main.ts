@@ -2,11 +2,11 @@ import "dotenv/config"; // first: db.ts and discord.ts read env at import time
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { pathToFileURL } from "url";
-import { fetchLeaderboard, type MarketCategory } from "./api/leaderboard.js";
-import { fetchPositions, fetchClosedPositions, fetchTrades, type ClosedPosition } from "./api/positions.js";
+import { fetchLeaderboard, type MarketCategory } from "./polymarket/leaderboard.js";
+import { fetchPositions, fetchClosedPositions, fetchTrades, type ClosedPosition } from "./polymarket/positions.js";
 import { batchedPromiseAll } from "./utils/fetch.js";
 import { saveConvictionSnapshots, saveMoves, DATA_DIR, type Move } from "./db.js";
-import { alertBulkConviction } from "./utils/discord.js";
+import { alertBulkConviction } from "./alerts/discord.js";
 
 // ─── Market Configs ───────────────────────────────────────────────────────────
 export type MarketKey = "mentions" | "elections" | "crypto" | "sports" | "economics" | "politics" | "finance";

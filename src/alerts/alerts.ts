@@ -1,7 +1,7 @@
-import { fetchTrades, type Trade } from "./api/positions.js";
-import { claimAlert, getAlertUsers, getFollows, unlinkTelegram, type AlertUser, type Move } from "./db.js";
+import { fetchTrades, type Trade } from "../polymarket/positions.js";
+import { claimAlert, getAlertUsers, getFollows, unlinkTelegram, type AlertUser, type Move } from "../db.js";
 import { escapeHtml, sendTelegram, telegramEnabled } from "./telegram.js";
-import { batchedPromiseAll } from "./utils/fetch.js";
+import { batchedPromiseAll } from "../utils/fetch.js";
 
 // Pro alerts on Telegram: new signals and whales selling out of them (after each refresh), and every
 // trade by a whale the user follows (polled every 2 minutes). One message per user per run.

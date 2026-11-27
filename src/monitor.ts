@@ -1,7 +1,7 @@
 import "dotenv/config";
-import { fetchPositionsByWallet } from "./api/positions.js";
+import { fetchPositionsByWallet } from "./polymarket/positions.js";
 import { getWatchlist, positionState } from "./db.js";
-import { alertPositionExit, alertPositionReduced, alertPriceMove } from "./utils/discord.js";
+import { alertPositionExit, alertPositionReduced, alertPriceMove } from "./alerts/discord.js";
 
 // Last alert sent per watched position, so each change alerts once rather than every poll.
 // shortcut: in memory, so a restart re-sends one alert per position already exited or moved; persist it if that gets noisy

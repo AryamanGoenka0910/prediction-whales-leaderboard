@@ -6,13 +6,13 @@ const dir = "/tmp/pw-test-alerts-" + process.pid;
 mkdirSync(dir, { recursive: true });
 process.env.DATA_DIR = dir; // before db.ts loads, so the real tracker.db is never touched
 const { signalEvents, exitEvents, followEvents, formatMessage } = await import("./alerts.js");
-const db = await import("./db.js");
+const db = await import("../db.js");
 
 const sig = (conditionId: string, outcome: string, wallets: string[]) => ({
   conditionId, outcome, title: `Will <${conditionId}> happen?`, curPrice: 0.42,
   traders: wallets.map((wallet) => ({ wallet, username: null })),
 });
-const move = (over: Partial<import("./db.js").Move>): import("./db.js").Move => ({
+const move = (over: Partial<import("../db.js").Move>): import("../db.js").Move => ({
   tx: "0xt", wallet: "0xw1", conditionId: "c1", outcome: "Yes", side: "SELL", size: 2000, price: 0.5, usd: 1000, ts: 1,
   title: "T", eventSlug: null, icon: null, username: "whale", market: "crypto", ...over,
 });

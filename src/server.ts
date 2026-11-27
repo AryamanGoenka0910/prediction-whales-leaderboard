@@ -6,7 +6,7 @@ import { timingSafeEqual } from "crypto";
 import { runPipeline, bestScore, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
 import {
   fetchPositionsByWallet, fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, type ClosedPosition,
-} from "./api/positions.js";
+} from "./polymarket/positions.js";
 import {
   getConvictionHistory, getWatchlist, addToWatchlist, removeFromWatchlist, DATA_DIR,
   getTrackedSignals, addToWaitlist, positionState,
@@ -14,14 +14,14 @@ import {
   getMovesForCondition, getTraderCountsSince, createApiKey, listApiKeys, revokeApiKeys, useApiKey,
   createLinkCode, redeemLinkCode, getAlertSettings, setAlertSettings, unlinkTelegram, addFollow, removeFollow, MAX_FOLLOWS,
 } from "./db.js";
-import { fetchLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from "./api/leaderboard.js";
-import { resolveOutcomes, signalReturn, summarize } from "./track-record.js";
-import { enrichSignals } from "./signals.js";
-import { recordStats, startStatsWorker, tradeStats, wantStats } from "./trader-stats.js";
-import { kalshiFor, syncKalshi } from "./kalshi.js";
-import { alertAfterRefresh, alertFollows } from "./alerts.js";
-import { botUsername, startTelegramBot, telegramEnabled } from "./telegram.js";
-import { healthStatus } from "./health.js";
+import { fetchLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from "./polymarket/leaderboard.js";
+import { resolveOutcomes, signalReturn, summarize } from "./signals/track-record.js";
+import { enrichSignals } from "./signals/signals.js";
+import { recordStats, startStatsWorker, tradeStats, wantStats } from "./signals/trader-stats.js";
+import { kalshiFor, syncKalshi } from "./signals/kalshi.js";
+import { alertAfterRefresh, alertFollows } from "./alerts/alerts.js";
+import { botUsername, startTelegramBot, telegramEnabled } from "./alerts/telegram.js";
+import { healthStatus } from "./utils/health.js";
 import { memo, Busy } from "./utils/fetch.js";
 
 const PORT            = Number(process.env.PORT ?? 8080);
