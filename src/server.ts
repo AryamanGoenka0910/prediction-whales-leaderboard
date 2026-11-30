@@ -261,11 +261,12 @@ app.get("/api/analytics", (req: Request, res: Response) => {
 const PERIODS: Record<string, LeaderboardPeriod> = { day: "DAY", week: "WEEK", month: "MONTH", all: "ALL" };
 const boards = new Map<string, { at: number; rows: LeaderboardEntry[] }>();
 
-// Win rate and wins vs losses from each trader's recent closed positions. Attached on every response,
-// not cached with the board, so traders fill in as the background worker reaches them.
+// Win rate and wins vs losses from each trader's recent closed positions, plus our quality score for
+// traders the signal pipeline has scored (null for the rest). Attached on every response, not cached
+// with the board, so traders fill in as the background worker and refreshes reach them.
 const withStats = (rows: LeaderboardEntry[]) => {
   wantStats(rows.map((r) => r.proxyWallet));
-  return rows.map((r) => ({ ...r, stats: tradeStats(r.proxyWallet) }));
+  return rows.map((r) => ({ ...r, stats: tradeStats(r.proxyWallet), score: bestScore(r.proxyWallet)?.score ?? null }));
 };
 
 // GET /api/leaderboard?period=month&category=overall&sort=pnl
