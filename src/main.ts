@@ -3,7 +3,7 @@ import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { pathToFileURL } from "url";
 import { fetchLeaderboard, type MarketCategory } from "./polymarket/leaderboard.js";
-import { fetchPositions, fetchClosedPositions, fetchTrades, type ClosedPosition } from "./polymarket/positions.js";
+import { fetchPositions, fetchClosedPositions, fetchTrades, netPositions, type ClosedPosition } from "./polymarket/positions.js";
 import { batchedPromiseAll } from "./utils/fetch.js";
 import { saveConvictionSnapshots, saveMoves, DATA_DIR, type Move } from "./db.js";
 import { alertBulkConviction } from "./alerts/discord.js";
@@ -280,7 +280,8 @@ export async function runPipeline(
         moves.push({ ...t, usd: t.size * t.price, username: trader.userName, market });
       }
       const now = Date.now();
-      const filtered = positions.filter(
+      // net first, so a hedge's far leg can't slip past the price filter and count on its own
+      const filtered = netPositions(positions).filter(
         (p) =>
           matchesMarket(p.eventSlug, config.slugPatterns) &&
           p.curPrice > 0 &&

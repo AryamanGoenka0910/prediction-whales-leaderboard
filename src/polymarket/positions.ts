@@ -155,6 +155,21 @@ export async function fetchTrades(wallet: string): Promise<Trade[]> {
     }));
 }
 
+// One trader holding both sides of a market (market makers, hedgers) is betting only on the difference:
+// each Yes+No pair pays $1 whatever happens. Keep the bigger side, shrunk to the net shares; drop a flat book.
+export function netPositions(positions: Position[]): Position[] {
+  const byCondition = new Map<string, Position[]>();
+  for (const p of positions) (byCondition.get(p.conditionId) ?? byCondition.set(p.conditionId, []).get(p.conditionId)!).push(p);
+  const out: Position[] = [];
+  for (const legs of byCondition.values()) {
+    if (legs.length === 1) { out.push(legs[0]); continue; }
+    const [top, ...rest] = [...legs].sort((a, b) => b.size - a.size);
+    const size = top.size - rest.reduce((s, p) => s + p.size, 0);
+    if (size > 1e-6) out.push({ ...top, size, currentValue: size * top.curPrice, initialValue: size * top.avgPrice });
+  }
+  return out;
+}
+
 // ─── Trader profile and market detail ─────────────────────────────────────────
 
 // Keep at most n points, evenly spaced, always including the last
