@@ -60,6 +60,15 @@ db.exec(`
     PRIMARY KEY (condition_id, outcome)
   );
 
+  -- latest market price of an open signal that has left the feed, so its return isn't frozen
+  CREATE TABLE IF NOT EXISTS signal_prices (
+    condition_id TEXT NOT NULL,
+    outcome      TEXT NOT NULL,
+    price        REAL NOT NULL,
+    priced_at    TEXT NOT NULL,
+    PRIMARY KEY (condition_id, outcome)
+  );
+
   CREATE TABLE IF NOT EXISTS whale_moves (
     tx           TEXT    NOT NULL,
     wallet       TEXT    NOT NULL,
@@ -277,8 +286,8 @@ export interface TrackedSignal {
   firstPrice:  number;        // price when the signal was first flagged
   firstAt:     string;
   firstScore:  number;
-  lastPrice:   number;        // price the last time it was in the feed
-  lastAt:      string;
+  lastPrice:   number;        // latest known price: the live price once it has left the feed
+  lastAt:      string;        // the last time it was in the feed
   finalPrice:  number | null; // 1 won, 0 lost, null while unresolved
   resolvedAt:  string | null;
 }
@@ -288,12 +297,14 @@ export function getTrackedSignals(): TrackedSignal[] {
   return db.prepare(`
     SELECT f.condition_id AS conditionId, f.outcome, f.title, f.market,
            f.cur_price AS firstPrice, f.snapshotted_at AS firstAt, f.conviction_score AS firstScore,
-           l.cur_price AS lastPrice,  l.snapshotted_at AS lastAt,
+           CASE WHEN p.priced_at > l.snapshotted_at THEN p.price ELSE l.cur_price END AS lastPrice,
+           l.snapshotted_at AS lastAt,
            o.final_price AS finalPrice, o.resolved_at AS resolvedAt
     FROM (SELECT MIN(id) AS fid, MAX(id) AS lid FROM conviction_snapshots GROUP BY condition_id, outcome) g
     JOIN conviction_snapshots f ON f.id = g.fid
     JOIN conviction_snapshots l ON l.id = g.lid
     LEFT JOIN signal_outcomes o ON o.condition_id = f.condition_id AND o.outcome = f.outcome
+    LEFT JOIN signal_prices p ON p.condition_id = f.condition_id AND p.outcome = f.outcome
     WHERE f.cur_price >= 0.05 -- rows saved before the pipeline's price floor existed
     ORDER BY f.snapshotted_at DESC
   `).all() as TrackedSignal[];
@@ -303,6 +314,13 @@ export function saveOutcome(conditionId: string, outcome: string, finalPrice: nu
   db.prepare(`
     INSERT OR IGNORE INTO signal_outcomes (condition_id, outcome, final_price, resolved_at) VALUES (?,?,?,?)
   `).run(conditionId, outcome, finalPrice, new Date().toISOString());
+}
+
+export function saveSignalPrice(conditionId: string, outcome: string, price: number): void {
+  db.prepare(`
+    INSERT INTO signal_prices (condition_id, outcome, price, priced_at) VALUES (?,?,?,?)
+    ON CONFLICT (condition_id, outcome) DO UPDATE SET price = excluded.price, priced_at = excluded.priced_at
+  `).run(conditionId, outcome, price, new Date().toISOString());
 }
 
 // ─── Whale moves: trades by the traders who passed scoring ────────────────────

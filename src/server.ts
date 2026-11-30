@@ -97,7 +97,7 @@ async function refreshAll(): Promise<void> {
       if (closed) recordStats(wallet, closed);
     }
     try {
-      const n = await resolveOutcomes();
+      const n = await resolveOutcomes(new Set(allSignals().map((s) => `${s.conditionId}::${s.outcome}`)));
       if (n) console.log(`[track-record] ${n} signal(s) resolved`);
       rebuild();
     } catch (e) {
