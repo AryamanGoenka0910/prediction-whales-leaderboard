@@ -5,7 +5,7 @@ import { mkdirSync } from "fs";
 const dir = "/tmp/pw-test-keys-" + process.pid;
 mkdirSync(dir, { recursive: true });
 process.env.DATA_DIR = dir; // before db.ts loads, so the real tracker.db is never touched
-const { createApiKey, listApiKeys, revokeApiKeys, useApiKey } = await import("./db.js");
+const { createApiKey, listApiKeys, revokeApiKeys, useApiKey, deleteUserData, addFollow, getFollows } = await import("./db.js");
 
 test("API keys: work until revoked, are stored hashed, and are scoped to their owner", () => {
   const alice = "11111111-1111-1111-1111-111111111111";
@@ -25,4 +25,19 @@ test("API keys: work until revoked, are stored hashed, and are scoped to their o
   assert.equal(revokeApiKeys(alice), 1); // plan ended: everything left goes
   assert.equal(useApiKey(a2.key), null);
   assert.ok(useApiKey(b1.key));
+});
+
+test("deleteUserData removes only that user's keys and follows", () => {
+  const carol = "33333333-3333-3333-3333-333333333333";
+  const dave = "44444444-4444-4444-4444-444444444444";
+  const c = createApiKey(carol), d = createApiKey(dave);
+  addFollow(carol, "0x" + "a".repeat(40), 1000);
+  addFollow(dave, "0x" + "b".repeat(40), 1000);
+
+  deleteUserData(carol);
+  assert.equal(useApiKey(c.key), null);
+  assert.deepEqual(listApiKeys(carol), []);
+  assert.deepEqual(getFollows(carol), []);
+  assert.ok(useApiKey(d.key));
+  assert.equal(getFollows(dave).length, 1);
 });

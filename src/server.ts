@@ -11,7 +11,7 @@ import {
   getConvictionHistory, getWatchlist, addToWatchlist, removeFromWatchlist, DATA_DIR,
   getTrackedSignals, addToWaitlist, positionState,
   getMoves, getFlows, getFlowByCategory, getFlowByHour, getActivityGrid, getPriceHistory,
-  getMovesForCondition, getTraderCountsSince, createApiKey, listApiKeys, revokeApiKeys, useApiKey,
+  getMovesForCondition, getTraderCountsSince, createApiKey, listApiKeys, revokeApiKeys, useApiKey, deleteUserData,
   createLinkCode, redeemLinkCode, getAlertSettings, setAlertSettings, unlinkTelegram, addFollow, removeFollow, MAX_FOLLOWS,
 } from "./db.js";
 import { fetchLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from "./polymarket/leaderboard.js";
@@ -461,6 +461,14 @@ app.delete("/api/alerts/follows", (req: Request, res: Response) => {
 app.delete("/api/alerts", (req: Request, res: Response) => {
   const userId = userIdOf(req, res);
   if (userId) res.json({ unlinked: unlinkTelegram({ userId }) });
+});
+
+// The user deleted their account: forget everything stored for them
+app.delete("/api/users", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  deleteUserData(userId);
+  res.json({ deleted: true });
 });
 
 // What the bot says back. /start <code> comes from the account page's link.
