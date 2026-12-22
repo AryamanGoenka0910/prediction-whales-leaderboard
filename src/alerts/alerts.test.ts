@@ -64,6 +64,25 @@ test("linking: a code works once, keeps settings on relink; alerts are claimed o
   assert.deepEqual(db.getFollows(), []);                 // unlinked users get nothing...
   assert.equal(db.getAlertSettings(user).follows.length, 1); // ...but keep their follows
 
+  const unused = db.createLinkCode(user);
+  db.unlinkTelegram({ userId: user }); // the plan lapsed
+  assert.equal(db.redeemLinkCode(unused, 333), null);
+
   assert.equal(db.claimAlert(user, "k"), true);
   assert.equal(db.claimAlert(user, "k"), false);
+});
+
+test("follows: plan limits, per user, and re-tracking a market keeps its starting price", () => {
+  const [a, b] = ["44444444-4444-4444-4444-444444444444", "55555555-5555-5555-5555-555555555555"];
+  assert.ok(db.addFollow(a, "0x1", 1000, 1));
+  assert.equal(db.addFollow(a, "0x2", 1000, 1), false); // at the limit
+  assert.ok(db.addFollow(a, "0x1", 500, 1));            // already followed: an update, not a new one
+  assert.ok(db.addMarketFollow(a, "0xc", "Yes", 0.4, 1));
+  assert.ok(db.addMarketFollow(a, "0xc", "Yes", 0.9, 1));
+  assert.equal(db.addMarketFollow(a, "0xc", "No", 0.6, 1), false);
+  assert.deepEqual(db.getMarketFollows(a).map((m) => [m.outcome, m.startPrice]), [["Yes", 0.4]]);
+  db.removeMarketFollow(b, "0xc", "Yes");               // someone else's request can't touch it
+  assert.equal(db.getMarketFollows(a).length, 1);
+  db.removeMarketFollow(a, "0xc", "Yes");
+  assert.equal(db.getMarketFollows(a).length, 0);
 });

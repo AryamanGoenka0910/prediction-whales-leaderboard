@@ -123,6 +123,16 @@ db.exec(`
     PRIMARY KEY (user_id, wallet)
   );
 
+  -- Market sides a user tracks on their dashboard, with the price when they started
+  CREATE TABLE IF NOT EXISTS market_follows (
+    user_id      TEXT NOT NULL,
+    condition_id TEXT NOT NULL,
+    outcome      TEXT NOT NULL,
+    start_price  REAL,
+    created_at   TEXT NOT NULL,
+    PRIMARY KEY (user_id, condition_id, outcome)
+  );
+
   -- Every alert sent, so a restart or an overlapping window never sends one twice
   CREATE TABLE IF NOT EXISTS alerts_sent (
     user_id   TEXT    NOT NULL,
@@ -512,9 +522,12 @@ export function setAlertSettings(userId: string, newSignals: boolean, exits: boo
 
 // Follows stay, so linking again (or resubscribing) brings them back
 export function unlinkTelegram(by: { userId: string } | { chatId: number }): number {
-  return "userId" in by
-    ? db.prepare("DELETE FROM telegram_links WHERE user_id = ?").run(by.userId).changes
-    : db.prepare("DELETE FROM telegram_links WHERE chat_id = ?").run(by.chatId).changes;
+  if ("userId" in by) {
+    // an unused link code would let someone who stopped paying reconnect
+    db.prepare("DELETE FROM telegram_codes WHERE user_id = ?").run(by.userId);
+    return db.prepare("DELETE FROM telegram_links WHERE user_id = ?").run(by.userId).changes;
+  }
+  return db.prepare("DELETE FROM telegram_links WHERE chat_id = ?").run(by.chatId).changes;
 }
 
 // userId omitted: every follow of a linked user, for the alert worker
@@ -526,10 +539,11 @@ export function getFollows(userId?: string): Follow[] {
   `).all(...(userId ? [userId] : [])) as Follow[];
 }
 
-export function addFollow(userId: string, wallet: string, minUsd: number): boolean {
+// max: the user's plan limit, which the website knows
+export function addFollow(userId: string, wallet: string, minUsd: number, max = MAX_FOLLOWS): boolean {
   const count = (db.prepare("SELECT COUNT(*) AS n FROM follows WHERE user_id = ?").get(userId) as { n: number }).n;
   const exists = db.prepare("SELECT 1 FROM follows WHERE user_id = ? AND wallet = ?").get(userId, wallet);
-  if (!exists && count >= MAX_FOLLOWS) return false;
+  if (!exists && count >= max) return false;
   db.prepare(`
     INSERT INTO follows (user_id, wallet, min_usd, created_at) VALUES (?,?,?,?)
     ON CONFLICT(user_id, wallet) DO UPDATE SET min_usd = excluded.min_usd
@@ -539,6 +553,29 @@ export function addFollow(userId: string, wallet: string, minUsd: number): boole
 
 export function removeFollow(userId: string, wallet: string): void {
   db.prepare("DELETE FROM follows WHERE user_id = ? AND wallet = ?").run(userId, wallet);
+}
+
+export interface MarketFollow { conditionId: string; outcome: string; startPrice: number | null; since: string }
+
+export function getMarketFollows(userId: string): MarketFollow[] {
+  return db.prepare(`
+    SELECT condition_id AS conditionId, outcome, start_price AS startPrice, created_at AS since
+    FROM market_follows WHERE user_id = ? ORDER BY created_at
+  `).all(userId) as MarketFollow[];
+}
+
+// Tracking the same side again keeps the original starting price
+export function addMarketFollow(userId: string, conditionId: string, outcome: string, startPrice: number | null, max = MAX_FOLLOWS): boolean {
+  const mine = getMarketFollows(userId);
+  if (mine.some((m) => m.conditionId === conditionId && m.outcome === outcome)) return true;
+  if (mine.length >= max) return false;
+  db.prepare("INSERT INTO market_follows (user_id, condition_id, outcome, start_price, created_at) VALUES (?,?,?,?,?)")
+    .run(userId, conditionId, outcome, startPrice, new Date().toISOString());
+  return true;
+}
+
+export function removeMarketFollow(userId: string, conditionId: string, outcome: string): void {
+  db.prepare("DELETE FROM market_follows WHERE user_id = ? AND condition_id = ? AND outcome = ?").run(userId, conditionId, outcome);
 }
 
 // True the first time an alert is claimed for a user, false ever after (rows kept 14 days)

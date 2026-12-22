@@ -25,7 +25,7 @@ const short = (w: string) => `${w.slice(0, 6)}…${w.slice(-4)}`;
 // The market's title, linked to its page on the site when SITE_URL is set
 function market(conditionId: string, outcome: string, title: string | null): string {
   const text = escapeHtml(title ?? conditionId.slice(0, 12));
-  return SITE ? `<a href="${SITE}/markets/${conditionId}?outcome=${encodeURIComponent(outcome)}">${text}</a>` : text;
+  return SITE && /^0x[0-9a-fA-F]+$/.test(conditionId) ? `<a href="${SITE}/markets/${conditionId}?outcome=${encodeURIComponent(outcome)}">${text}</a>` : text;
 }
 
 // Signals in the feed now that weren't before this refresh

@@ -1,11 +1,12 @@
 import "dotenv/config";
 import express, { type Request, type Response, type NextFunction } from "express";
+import { createServer } from "http";
 import { readFileSync, statSync } from "fs";
 import { join } from "path";
 import { timingSafeEqual } from "crypto";
 import { runPipeline, bestScore, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
 import {
-  fetchPositionsByWallet, fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, type ClosedPosition,
+  fetchPositionsByWallet, fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, fetchMarketQuote, fetchPortfolioValue, type ClosedPosition,
 } from "./polymarket/positions.js";
 import {
   getConvictionHistory, getWatchlist, addToWatchlist, removeFromWatchlist, DATA_DIR,
@@ -13,6 +14,7 @@ import {
   getMoves, getFlows, getFlowByCategory, getFlowByHour, getActivityGrid, getPriceHistory,
   getMovesForCondition, getTraderCountsSince, createApiKey, listApiKeys, revokeApiKeys, useApiKey,
   createLinkCode, redeemLinkCode, getAlertSettings, setAlertSettings, unlinkTelegram, addFollow, removeFollow, MAX_FOLLOWS,
+  getFollows, getMarketFollows, addMarketFollow, removeMarketFollow,
 } from "./db.js";
 import { fetchLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from "./polymarket/leaderboard.js";
 import { resolveOutcomes, signalReturn, summarize } from "./signals/track-record.js";
@@ -22,7 +24,7 @@ import { kalshiFor, syncKalshi } from "./signals/kalshi.js";
 import { alertAfterRefresh, alertFollows } from "./alerts/alerts.js";
 import { botUsername, startTelegramBot, telegramEnabled } from "./alerts/telegram.js";
 import { healthStatus } from "./utils/health.js";
-import { memo, Busy } from "./utils/fetch.js";
+import { memo, missBudget, Busy } from "./utils/fetch.js";
 
 const PORT            = Number(process.env.PORT ?? 8080);
 const API_KEY         = process.env.API_KEY ?? "";
@@ -435,6 +437,8 @@ app.post("/api/alerts/settings", (req: Request, res: Response) => {
   res.json(getAlertSettings(userId));
 });
 
+const maxFollows = (v: unknown) => clamp(v, MAX_FOLLOWS, 1, MAX_FOLLOWS); // the user's plan limit, sent by the website
+
 app.post("/api/alerts/follows", (req: Request, res: Response) => {
   const userId = userIdOf(req, res);
   if (!userId) return;
@@ -443,8 +447,9 @@ app.post("/api/alerts/follows", (req: Request, res: Response) => {
     res.status(400).json({ error: "wallet must be a 0x address" });
     return;
   }
-  if (!addFollow(userId, wallet, clamp(req.body?.minUsd, 1000, 0, 1e9))) {
-    res.status(409).json({ error: `at most ${MAX_FOLLOWS} follows` });
+  const max = maxFollows(req.body?.max);
+  if (!addFollow(userId, wallet, clamp(req.body?.minUsd, 1000, 0, 1e9), max)) {
+    res.status(409).json({ error: `at most ${max} follows` });
     return;
   }
   res.json(getAlertSettings(userId));
@@ -461,6 +466,88 @@ app.delete("/api/alerts/follows", (req: Request, res: Response) => {
 app.delete("/api/alerts", (req: Request, res: Response) => {
   const userId = userIdOf(req, res);
   if (userId) res.json({ unlinked: unlinkTelegram({ userId }) });
+});
+
+// ─── Dashboard: the traders and market sides a user follows (any plan) ─────────
+
+app.get("/api/follows", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  res.json({ traders: getFollows(userId).map((f) => f.wallet), markets: getMarketFollows(userId).map(({ conditionId, outcome }) => ({ conditionId, outcome })) });
+});
+
+// Its own budget, so dashboards and the public pages can't starve each other
+const dashboardBudget = missBudget(120);
+const followedTrader = memo<object>(2 * 60_000, 500, dashboardBudget);
+const marketQuote = memo<Awaited<ReturnType<typeof fetchMarketQuote>>>(2 * 60_000, 500, dashboardBudget);
+const quoteOf = (conditionId: string, outcome: string) =>
+  marketQuote(`${conditionId}:${outcome}`, () => fetchMarketQuote(conditionId, outcome));
+
+// GET /api/dashboard?userId=…&max=5 → each follow with live data; `data` is null for one that couldn't be loaded
+app.get("/api/dashboard", async (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  const max = maxFollows(req.query.max); // after a downgrade the extra follows are kept, not shown
+  const [traders, markets] = await Promise.all([
+    Promise.all(getFollows(userId).slice(0, max).map(async ({ wallet }) => ({
+      wallet,
+      score: bestScore(wallet)?.score ?? null,
+      winRate: tradeStats(wallet)?.winRate ?? null,
+      data: await followedTrader(wallet, async () => {
+        const [value, stats, trades] = await Promise.all([fetchPortfolioValue(wallet), fetchTraderStats(wallet), fetchTrades(wallet)]);
+        return {
+          name: trades.find((t) => t.name)?.name ?? null,
+          value,
+          pnl30d: stats.pnl.length > 1 ? stats.pnl.at(-1)!.v - stats.pnl[0].v : null,
+          trades,
+        };
+      }).catch(() => null),
+    }))),
+    Promise.all(getMarketFollows(userId).slice(0, max).map(async (m) => {
+      const moves = getMovesForCondition(m.conditionId, 50);
+      return {
+        ...m,
+        icon: moves.find((x) => x.icon)?.icon ?? allSignals().find((s) => s.conditionId === m.conditionId)?.icon ?? null,
+        moves,
+        data: await quoteOf(m.conditionId, m.outcome).catch(() => null),
+      };
+    })),
+  ]);
+  wantStats(traders.map((t) => t.wallet));
+  res.json({ traders, markets });
+});
+
+app.post("/api/follows/markets", async (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  const conditionId = String(req.body?.conditionId ?? "").toLowerCase();
+  const outcome = String(req.body?.outcome ?? "");
+  if (!/^0x[0-9a-f]{64}$/.test(conditionId)) {
+    res.status(400).json({ error: "conditionId must be a 0x-prefixed 64-hex id" });
+    return;
+  }
+  try {
+    const quote = await quoteOf(conditionId, outcome);
+    if (!quote) {
+      res.status(404).json({ error: "no such market or outcome" });
+      return;
+    }
+    const max = maxFollows(req.body?.max);
+    if (!addMarketFollow(userId, conditionId, outcome, quote.finalPrice ?? quote.price, max)) {
+      res.status(409).json({ error: `at most ${max} markets` });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(e instanceof Busy ? 429 : 502).json({ error: (e as Error).message });
+  }
+});
+
+app.delete("/api/follows/markets", (req: Request, res: Response) => {
+  const userId = userIdOf(req, res);
+  if (!userId) return;
+  removeMarketFollow(userId, String(req.query.conditionId ?? "").toLowerCase(), String(req.query.outcome ?? ""));
+  res.json({ ok: true });
 });
 
 // What the bot says back. /start <code> comes from the account page's link.
@@ -551,7 +638,8 @@ app.use((err: { status?: number }, _req: Request, res: Response, _next: NextFunc
 
 process.on("unhandledRejection", (e) => console.error("[unhandled]", e));
 
-const server = app.listen(PORT, () => {
+// Without a key (local development) only this machine can connect
+const server = createServer(app).listen({ port: PORT, host: API_KEY ? undefined : "127.0.0.1" }, () => {
   console.log(`Signals API on :${PORT} — refresh every ${REFRESH_MINUTES} min, auth ${API_KEY ? "on" : "OFF (dev)"}`);
   void syncKalshi(allSignals()); // last run's signals, so Kalshi prices show before the first refresh ends
   refreshAll();
