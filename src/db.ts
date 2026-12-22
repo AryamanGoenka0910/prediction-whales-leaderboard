@@ -655,6 +655,15 @@ export function claimAlert(userId: string, eventKey: string): boolean {
     .run(userId, eventKey, now).changes > 0;
 }
 
+// Account deleted on the website: every row tied to the user goes, keys included (not just revoked)
+export function deleteUserData(userId: string): void {
+  db.transaction(() => {
+    for (const table of ["api_keys", "telegram_links", "telegram_codes", "follows", "market_follows", "price_alerts", "dashboard_visits", "alerts_sent"]) {
+      db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
+    }
+  })();
+}
+
 // ─── Kalshi matches ───────────────────────────────────────────────────────────
 
 export interface KalshiMatch {
