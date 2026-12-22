@@ -49,7 +49,7 @@ The server refuses to start without `API_KEY`. For local runs with no auth: `NOD
 | `GET /api/traders/:wallet` | Trader profile: stats, 30-day PnL, open positions, recent trades, signals they're in, our score |
 | `GET /api/moves?hours=&minUsd=&limit=` | Recent trades by the scored traders, newest first |
 | `GET /api/analytics?hours=` | Money in and out per market and category, hourly flow, activity by weekday and hour |
-| `GET /api/leaderboard?period=&category=&sort=` | Polymarket leaderboard: `day\|week\|month\|all`, `overall` or a market key, `pnl\|volume`; each row has our `score` (null if unscored) |
+| `GET /api/leaderboard?period=&category=&sort=` | Polymarket leaderboard: `day\|week\|month\|all`, `overall` or a market key, `pnl\|volume`, with false profits removed (`src/polymarket/leaderboard.ts`); each row has our `score` (null if unscored) |
 | `GET /api/track-record` | Every signal ever flagged with its return since, plus hit rate by market and conviction band |
 | `POST /api/waitlist` | Save an email for the Pro launch: `{email}` |
 | `GET /api/watchlist` | Watched positions with the trader's live price, size and state (`partial` = sold more than 20%) |

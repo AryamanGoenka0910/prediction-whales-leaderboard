@@ -2,7 +2,7 @@ import "dotenv/config"; // first: db.ts and discord.ts read env at import time
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { pathToFileURL } from "url";
-import { fetchLeaderboard, type MarketCategory } from "./polymarket/leaderboard.js";
+import { fetchCheckedLeaderboard, type MarketCategory } from "./polymarket/leaderboard.js";
 import { fetchPositions, fetchClosedPositions, fetchTrades, netPositions, type ClosedPosition } from "./polymarket/positions.js";
 import { batchedPromiseAll } from "./utils/fetch.js";
 import { saveConvictionSnapshots, saveMoves, DATA_DIR, type Move } from "./db.js";
@@ -215,7 +215,7 @@ export async function runPipeline(
   console.log("");
 
   // 1. Fetch leaderboard
-  const traders = await fetchLeaderboard(limit, config.category);
+  const traders = await fetchCheckedLeaderboard(limit, config.category);
   if (traders.length === 0) {
     throw new Error(`No leaderboard entries returned for ${market}`);
   }

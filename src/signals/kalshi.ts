@@ -4,15 +4,17 @@ import { getKalshiMatches, saveKalshiMatch, type KalshiMatch } from "../db.js";
 
 // Kalshi's price beside each signal. Claude (the cheapest model, at low effort) picks the Kalshi market
 // that settles the same way, from a short list this file narrows down for free; each answer is saved,
-// so a signal costs one call ever (a "no match" is retried weekly, as Kalshi lists new markets).
+// so a market costs one call ever, both sides included (a "no match" is retried weekly, as Kalshi lists
+// new markets). About 3,000 tokens a call: $0.0004 at Haiku's $0.10 per million.
 
 const KALSHI            = "https://api.elections.kalshi.com/trade-api/v2";
 const MODEL             = "claude-haiku-5-5"; // lowest cost, as asked
 const EVENTS_TTL_MS     = 6 * 3_600_000;
 const RECHECK_NONE_MS   = 7 * 86_400_000;
-const MAX_CALLS_PER_RUN = 100; // cost guard if the feed suddenly fills with new signals
+const MAX_CALLS_PER_DAY = 200; // cost guard, about 8 cents a day at worst
 const CANDIDATE_EVENTS  = 9;
 const MAX_MARKETS_EACH  = 80;
+const MAX_LINES         = 40; // markets Claude sees
 
 interface KEvent { event_ticker: string; series_ticker: string; title: string; sub_title?: string }
 interface KMarket {
@@ -136,7 +138,17 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
+// The lines sharing the most rare words with the question, so Claude reads (and we pay for) fewer
+export function closest(idx: Index, title: string, lines: string[], max = MAX_LINES): string[] {
+  const want = new Set(tokens(title));
+  const unseen = Math.log(idx.events.length + 1); // a word in no event title is the rarest kind
+  // not the ticker: its digits match unrelated price levels
+  const score = (l: string) => tokens(l.slice(l.indexOf(" | "))).reduce((a, t) => a + (want.has(t) ? idx.idf.get(t) ?? unseen : 0), 0);
+  return lines.map((l) => ({ l, s: score(l) })).sort((a, b) => b.s - a.s).slice(0, max).map((x) => x.l);
+}
+
 let client: Anthropic | null = null;
+const spent = { day: "", calls: 0, input: 0, output: 0 };
 
 async function pick(s: SignalRef, idx: Index): Promise<KalshiMatch | null> {
   const lines: string[] = [];
@@ -146,7 +158,7 @@ async function pick(s: SignalRef, idx: Index): Promise<KalshiMatch | null> {
     for (const m of (page?.markets ?? []).filter((m) => !m.status || m.status === "active").slice(0, MAX_MARKETS_EACH)) {
       seriesOf.set(m.ticker, ev.series_ticker);
       const event = ev.sub_title ? `${ev.title} (${ev.sub_title})` : ev.title;
-      lines.push(`${m.ticker} | ${event} | ${m.yes_sub_title ?? ""} | ${(m.rules_primary ?? "").slice(0, 200)}`);
+      lines.push(`${m.ticker} | ${event} | ${m.yes_sub_title ?? ""} | ${(m.rules_primary ?? "").slice(0, 200)}`.replace(/\s+/g, " "));
     }
   }
   const none = (): KalshiMatch => ({
@@ -156,6 +168,7 @@ async function pick(s: SignalRef, idx: Index): Promise<KalshiMatch | null> {
   if (!lines.length) return none(); // nothing on Kalshi shares a word with it: no need to ask
 
   client ??= new Anthropic();
+  spent.calls++;
   const res = await client.messages.create({
     model: MODEL,
     max_tokens: 4000,
@@ -163,9 +176,11 @@ async function pick(s: SignalRef, idx: Index): Promise<KalshiMatch | null> {
     system: SYSTEM,
     messages: [{
       role: "user",
-      content: `Polymarket: ${s.title}\nOutcome bought: ${s.outcome}\nPolymarket end date: ${s.endDate ?? "unknown"}\n\nKalshi markets:\n${lines.join("\n")}`,
+      content: `Polymarket: ${s.title}\nOutcome bought: ${s.outcome}\nPolymarket end date: ${s.endDate ?? "unknown"}\n\nKalshi markets:\n${closest(idx, s.title, lines).join("\n")}`,
     }],
   });
+  spent.input += res.usage.input_tokens;
+  spent.output += res.usage.output_tokens;
   if (res.stop_reason !== "end_turn") return null; // refusal or cut off: leave unsaved, try next run
   const text = res.content.find((b) => b.type === "text")?.text ?? "";
   const out = JSON.parse(text) as { ticker: string; side: "yes" | "no"; quality: "exact" | "close" | "none" };
@@ -180,27 +195,43 @@ const keyOf = (s: { conditionId: string; outcome: string }) => `${s.conditionId}
 const matches = new Map(getKalshiMatches().map((m) => [keyOf(m), m]));
 const prices  = new Map<string, { bid: number; ask: number; last: number }>();
 
+// Each side of a market is the other's opposite, so one answer covers both
+export const otherSide = (m: KalshiMatch, outcome: string): KalshiMatch =>
+  ({ ...m, outcome, side: m.side === "yes" ? "no" : m.side === "no" ? "yes" : null });
+
+const fresh = (m: KalshiMatch | undefined) => !!m && (m.quality !== "none" || Date.now() - Date.parse(m.checkedAt) <= RECHECK_NONE_MS);
+
+// Markets users track, matched and priced along with the signals
+// shortcut: in memory, so after a restart one waits until its dashboard is opened again
+const wanted = new Map<string, SignalRef>();
+export function wantKalshi(s: SignalRef): void {
+  wanted.delete(keyOf(s));
+  wanted.set(keyOf(s), s);
+  if (wanted.size > 1000) wanted.delete(wanted.keys().next().value!);
+}
+
 let running = false;
 let warned = false;
 
-export async function syncKalshi(signals: SignalRef[]): Promise<void> {
+export async function syncKalshi(fromFeed: SignalRef[]): Promise<void> {
   if (running) return;
   running = true;
   try {
-    const due = signals.filter((s) => {
-      const m = matches.get(keyOf(s));
-      return !m || (m.quality === "none" && Date.now() - Date.parse(m.checkedAt) > RECHECK_NONE_MS);
-    });
+    const signals = [...fromFeed, ...wanted.values()];
+    const due = signals.filter((s) => !fresh(matches.get(keyOf(s))) && !(s.endDate && Date.parse(s.endDate) < Date.now()));
     if (due.length && !process.env.ANTHROPIC_API_KEY) {
       if (!warned) console.warn("[kalshi] ANTHROPIC_API_KEY not set: no new Kalshi matches");
       warned = true;
     } else if (due.length) {
       const idx = await eventIndex();
-      let found = 0, calls = 0;
-      for (const s of due.slice(0, MAX_CALLS_PER_RUN)) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (spent.day !== today) Object.assign(spent, { day: today, calls: 0, input: 0, output: 0 });
+      let found = 0;
+      for (const s of due) {
         try {
-          const m = await pick(s, idx);
-          calls++;
+          const sibling = [...matches.values()].find((m) => m.conditionId === s.conditionId && m.outcome !== s.outcome && fresh(m));
+          if (!sibling && spent.calls >= MAX_CALLS_PER_DAY) continue;
+          const m = sibling ? otherSide(sibling, s.outcome) : await pick(s, idx);
           if (!m) continue;
           saveKalshiMatch(m);
           matches.set(keyOf(m), m);
@@ -209,7 +240,7 @@ export async function syncKalshi(signals: SignalRef[]): Promise<void> {
           console.error(`[kalshi] match failed for "${s.title}":`, (e as Error).message);
         }
       }
-      console.log(`[kalshi] checked ${calls} signal(s), ${found} matched`);
+      console.log(`[kalshi] checked ${due.length} market side(s), ${found} matched. Claude today: ${spent.calls} calls, ${spent.input} tokens in, ${spent.output} out`);
     }
 
     const tickers = [...new Set(signals.map((s) => matches.get(keyOf(s))?.ticker).filter((t): t is string => !!t))];
