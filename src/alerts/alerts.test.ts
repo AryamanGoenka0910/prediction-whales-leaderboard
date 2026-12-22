@@ -5,7 +5,7 @@ import { mkdirSync } from "fs";
 const dir = "/tmp/pw-test-alerts-" + process.pid;
 mkdirSync(dir, { recursive: true });
 process.env.DATA_DIR = dir; // before db.ts loads, so the real tracker.db is never touched
-const { signalEvents, exitEvents, followEvents, formatMessage } = await import("./alerts.js");
+const { signalEvents, exitEvents, followEvents, formatMessage, priceHit } = await import("./alerts.js");
 const db = await import("../db.js");
 
 const sig = (conditionId: string, outcome: string, wallets: string[]) => ({
@@ -64,6 +64,47 @@ test("linking: a code works once, keeps settings on relink; alerts are claimed o
   assert.deepEqual(db.getFollows(), []);                 // unlinked users get nothing...
   assert.equal(db.getAlertSettings(user).follows.length, 1); // ...but keep their follows
 
+  const unused = db.createLinkCode(user);
+  db.unlinkTelegram({ userId: user }); // the plan lapsed
+  assert.equal(db.redeemLinkCode(unused, 333), null);
+
   assert.equal(db.claimAlert(user, "k"), true);
   assert.equal(db.claimAlert(user, "k"), false);
+});
+
+test("follows: plan limits, per user, and re-tracking a market keeps its starting price", () => {
+  const [a, b] = ["44444444-4444-4444-4444-444444444444", "55555555-5555-5555-5555-555555555555"];
+  assert.ok(db.addFollow(a, "0x1", 1000, 1));
+  assert.equal(db.addFollow(a, "0x2", 1000, 1), false); // at the limit
+  assert.ok(db.addFollow(a, "0x1", 500, 1));            // already followed: an update, not a new one
+  assert.ok(db.addMarketFollow(a, "0xc", "Yes", 0.4, 1));
+  assert.ok(db.addMarketFollow(a, "0xc", "Yes", 0.9, 1));
+  assert.equal(db.addMarketFollow(a, "0xc", "No", 0.6, 1), false);
+  assert.deepEqual(db.getMarketFollows(a).map((m) => [m.outcome, m.startPrice]), [["Yes", 0.4]]);
+  db.removeMarketFollow(b, "0xc", "Yes");               // someone else's request can't touch it
+  assert.equal(db.getMarketFollows(a).length, 1);
+  db.removeMarketFollow(a, "0xc", "Yes");
+  assert.equal(db.getMarketFollows(a).length, 0);
+});
+
+test("price alerts: only on tracked sides, one per side, removed with the side", () => {
+  const u = "66666666-6666-6666-6666-666666666666";
+  const alert = { userId: u, conditionId: "0xd", outcome: "Yes", target: 0.6, above: true };
+  assert.equal(db.setPriceAlert(alert), false); // not tracked
+  db.addMarketFollow(u, "0xd", "Yes", 0.4);
+  assert.ok(db.setPriceAlert(alert));
+  assert.ok(db.setPriceAlert({ ...alert, target: 0.3, above: false }));
+  assert.deepEqual(db.getPriceAlerts(u).map((a) => [a.target, a.above]), [[0.3, false]]);
+  assert.equal(db.getPriceAlerts().filter((a) => a.userId === u).length, 0); // no Telegram: nothing for the worker
+  db.removeMarketFollow(u, "0xd", "Yes");
+  assert.equal(db.getPriceAlerts(u).length, 0);
+  assert.deepEqual([priceHit({ target: 0.6, above: true }, 0.6), priceHit({ target: 0.6, above: true }, 0.59), priceHit({ target: 0.3, above: false }, 0.2)], [true, false, true]);
+});
+
+test("recordVisit: loads within half an hour are one visit", () => {
+  const u = "77777777-7777-7777-7777-777777777777";
+  assert.equal(db.recordVisit(u, 10_000), null);
+  assert.equal(db.recordVisit(u, 10_600), null);
+  assert.equal(db.recordVisit(u, 20_000), 10_600);
+  assert.equal(db.recordVisit(u, 20_060), 10_600); // a reload keeps the same "since"
 });

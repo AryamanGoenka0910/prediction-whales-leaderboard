@@ -166,6 +166,11 @@ export function thin<T>(points: T[], n: number): T[] {
 
 interface RawPnlPoint { timestamp: number; economic_pnl?: number | null; volume?: number | null }
 
+// Total value of open positions. Summing fetchPositions takes 15s for traders with thousands of them.
+export async function fetchPortfolioValue(wallet: string): Promise<number | null> {
+  return (await fetchWithRetry<{ data: { value?: number } | null }>(`${DATA_API}/v2/value?user=${wallet}`))?.data?.value ?? null;
+}
+
 export async function fetchTraderStats(wallet: string) {
   const [stats, pnl] = await Promise.all([
     fetchWithRetry<{ data: { trades?: number; biggest_win?: number; join_date?: number; all_time_pnl?: RawPnlPoint | null } | null }>(
@@ -189,10 +194,29 @@ export async function fetchTraderStats(wallet: string) {
 interface RawToken { token_id?: string; outcome?: string; outcome_index?: number; title?: string; event_slug?: string; closed?: boolean; resolved?: boolean; final_price?: number | null }
 interface RawHolder { proxy_wallet?: string; name?: string; amount?: number; avg_price?: number; current_value?: number; total_pnl?: number; outcome_index?: number }
 
-export async function fetchMarketDetail(conditionId: string) {
-  const tokens = (await fetchPaged<RawToken>(`${DATA_API}/v2/tokens?condition=${conditionId}`, 10))
+const fetchTokens = async (conditionId: string) =>
+  (await fetchPaged<RawToken>(`${DATA_API}/v2/tokens?condition=${conditionId}`, 10))
     .filter((t) => t.token_id)
     .sort((a, b) => (a.outcome_index ?? 0) - (b.outcome_index ?? 0));
+
+// One side of a market for a dashboard row: two calls, where the full market page makes four or more
+export async function fetchMarketQuote(conditionId: string, outcome: string) {
+  const token = (await fetchTokens(conditionId)).find((t) => t.outcome === outcome);
+  if (!token) return null;
+  const history = (await fetchWithRetry<{ data: { timestamp: number; price: number }[] | null }>(
+    `${DATA_API}/v2/prices-history?token_id=${token.token_id}&interval=1d`
+  ))?.data ?? [];
+  return {
+    title: token.title ?? null,
+    closed: !!token.closed,
+    finalPrice: token.resolved ? token.final_price ?? null : null,
+    price: history.at(-1)?.price ?? null,
+    priceDayAgo: history[0]?.price ?? null,
+  };
+}
+
+export async function fetchMarketDetail(conditionId: string) {
+  const tokens = await fetchTokens(conditionId);
   if (tokens.length === 0) return null;
 
   const [histories, holderGroups] = await Promise.all([
