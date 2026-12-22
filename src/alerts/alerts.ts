@@ -1,10 +1,10 @@
-import { fetchTrades, type Trade } from "../polymarket/positions.js";
-import { claimAlert, getAlertUsers, getFollows, unlinkTelegram, type AlertUser, type Move } from "../db.js";
+import { fetchMarketQuote, fetchTrades, type Trade } from "../polymarket/positions.js";
+import { claimAlert, getAlertUsers, getFollows, getPriceAlerts, removePriceAlert, unlinkTelegram, type AlertUser, type Move, type PriceAlert } from "../db.js";
 import { escapeHtml, sendTelegram, telegramEnabled } from "./telegram.js";
 import { batchedPromiseAll } from "../utils/fetch.js";
 
 // Pro alerts on Telegram: new signals and whales selling out of them (after each refresh), and every
-// trade by a whale the user follows (polled every 2 minutes). One message per user per run.
+// trade by a whale the user follows and price targets on tracked markets (polled every 2 minutes). One message per user per run.
 
 export interface AlertEvent { key: string; line: string }
 
@@ -105,5 +105,37 @@ export async function alertFollows(): Promise<void> {
     console.error("[alerts] follow check failed:", (e as Error).message);
   } finally {
     polling = false;
+  }
+}
+
+export const priceHit = (a: Pick<PriceAlert, "target" | "above">, price: number) => (a.above ? price >= a.target : price <= a.target);
+
+let pricing = false;
+
+export async function alertPrices(): Promise<void> {
+  if (!telegramEnabled || pricing) return;
+  pricing = true;
+  try {
+    const alerts = getPriceAlerts();
+    const sides = [...new Map(alerts.map((a) => [keyOf(a), a])).values()];
+    const quotes = await batchedPromiseAll(sides, (a) => fetchMarketQuote(a.conditionId, a.outcome).catch(() => null), 5, 200);
+    const quoteOf = new Map(sides.map((a, i) => [keyOf(a), quotes[i]]));
+    const chatOf = new Map(getAlertUsers().map((u) => [u.userId, u.chatId]));
+    for (const a of alerts) {
+      const q = quoteOf.get(keyOf(a)), chatId = chatOf.get(a.userId);
+      const price = q?.finalPrice ?? q?.price;
+      if (!q || price == null || chatId === undefined) continue;
+      if (priceHit(a, price)) {
+        const line = `🎯 <b>${escapeHtml(a.outcome)}</b> ${q.finalPrice != null ? "settled at" : a.above ? "rose to" : "fell to"} ${cents(price)} (your target: ${cents(a.target)}) · ${market(a.conditionId, a.outcome, q.title)}`;
+        const sent = await sendTelegram(chatId, line);
+        if (sent === "failed") continue; // keep it, and try again in 2 minutes
+        if (sent === "blocked") unlinkTelegram({ chatId });
+        else removePriceAlert(a.userId, a.conditionId, a.outcome);
+      } else if (q.finalPrice != null) removePriceAlert(a.userId, a.conditionId, a.outcome); // settled the other way: can never hit
+    }
+  } catch (e) {
+    console.error("[alerts] price check failed:", (e as Error).message);
+  } finally {
+    pricing = false;
   }
 }

@@ -5,7 +5,7 @@ import { mkdirSync } from "fs";
 const dir = "/tmp/pw-test-alerts-" + process.pid;
 mkdirSync(dir, { recursive: true });
 process.env.DATA_DIR = dir; // before db.ts loads, so the real tracker.db is never touched
-const { signalEvents, exitEvents, followEvents, formatMessage } = await import("./alerts.js");
+const { signalEvents, exitEvents, followEvents, formatMessage, priceHit } = await import("./alerts.js");
 const db = await import("../db.js");
 
 const sig = (conditionId: string, outcome: string, wallets: string[]) => ({
@@ -85,4 +85,26 @@ test("follows: plan limits, per user, and re-tracking a market keeps its startin
   assert.equal(db.getMarketFollows(a).length, 1);
   db.removeMarketFollow(a, "0xc", "Yes");
   assert.equal(db.getMarketFollows(a).length, 0);
+});
+
+test("price alerts: only on tracked sides, one per side, removed with the side", () => {
+  const u = "66666666-6666-6666-6666-666666666666";
+  const alert = { userId: u, conditionId: "0xd", outcome: "Yes", target: 0.6, above: true };
+  assert.equal(db.setPriceAlert(alert), false); // not tracked
+  db.addMarketFollow(u, "0xd", "Yes", 0.4);
+  assert.ok(db.setPriceAlert(alert));
+  assert.ok(db.setPriceAlert({ ...alert, target: 0.3, above: false }));
+  assert.deepEqual(db.getPriceAlerts(u).map((a) => [a.target, a.above]), [[0.3, false]]);
+  assert.equal(db.getPriceAlerts().filter((a) => a.userId === u).length, 0); // no Telegram: nothing for the worker
+  db.removeMarketFollow(u, "0xd", "Yes");
+  assert.equal(db.getPriceAlerts(u).length, 0);
+  assert.deepEqual([priceHit({ target: 0.6, above: true }, 0.6), priceHit({ target: 0.6, above: true }, 0.59), priceHit({ target: 0.3, above: false }, 0.2)], [true, false, true]);
+});
+
+test("recordVisit: loads within half an hour are one visit", () => {
+  const u = "77777777-7777-7777-7777-777777777777";
+  assert.equal(db.recordVisit(u, 10_000), null);
+  assert.equal(db.recordVisit(u, 10_600), null);
+  assert.equal(db.recordVisit(u, 20_000), 10_600);
+  assert.equal(db.recordVisit(u, 20_060), 10_600); // a reload keeps the same "since"
 });

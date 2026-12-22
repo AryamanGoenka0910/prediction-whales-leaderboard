@@ -133,6 +133,23 @@ db.exec(`
     PRIMARY KEY (user_id, condition_id, outcome)
   );
 
+  -- "Tell me when this side hits 60¢": one per tracked side, deleted once sent (above: 1 = when it rises to target)
+  CREATE TABLE IF NOT EXISTS price_alerts (
+    user_id      TEXT NOT NULL,
+    condition_id TEXT NOT NULL,
+    outcome      TEXT NOT NULL,
+    target       REAL NOT NULL,
+    above        INTEGER NOT NULL,
+    PRIMARY KEY (user_id, condition_id, outcome)
+  );
+
+  -- Dashboard visits: last_load moves on every load, prev_visit only when a new visit starts
+  CREATE TABLE IF NOT EXISTS dashboard_visits (
+    user_id    TEXT PRIMARY KEY,
+    last_load  INTEGER NOT NULL,
+    prev_visit INTEGER
+  );
+
   -- Every alert sent, so a restart or an overlapping window never sends one twice
   CREATE TABLE IF NOT EXISTS alerts_sent (
     user_id   TEXT    NOT NULL,
@@ -576,6 +593,40 @@ export function addMarketFollow(userId: string, conditionId: string, outcome: st
 
 export function removeMarketFollow(userId: string, conditionId: string, outcome: string): void {
   db.prepare("DELETE FROM market_follows WHERE user_id = ? AND condition_id = ? AND outcome = ?").run(userId, conditionId, outcome);
+  removePriceAlert(userId, conditionId, outcome);
+}
+
+export interface PriceAlert { userId: string; conditionId: string; outcome: string; target: number; above: boolean }
+
+// userId omitted: every alert of a linked user, for the alert worker
+export function getPriceAlerts(userId?: string): PriceAlert[] {
+  return (db.prepare(`
+    SELECT p.user_id AS userId, p.condition_id AS conditionId, p.outcome, p.target, p.above FROM price_alerts p
+    ${userId ? "WHERE p.user_id = ?" : "JOIN telegram_links l ON l.user_id = p.user_id"}
+  `).all(...(userId ? [userId] : [])) as (Omit<PriceAlert, "above"> & { above: number })[]).map((p) => ({ ...p, above: !!p.above }));
+}
+
+// Only on a side the user tracks, so the follow limit also bounds alerts
+export function setPriceAlert(a: PriceAlert): boolean {
+  return db.prepare(`
+    INSERT OR REPLACE INTO price_alerts (user_id, condition_id, outcome, target, above)
+    SELECT user_id, condition_id, outcome, ?, ? FROM market_follows WHERE user_id = ? AND condition_id = ? AND outcome = ?
+  `).run(a.target, +a.above, a.userId, a.conditionId, a.outcome).changes > 0;
+}
+
+export function removePriceAlert(userId: string, conditionId: string, outcome: string): void {
+  db.prepare("DELETE FROM price_alerts WHERE user_id = ? AND condition_id = ? AND outcome = ?").run(userId, conditionId, outcome);
+}
+
+const VISIT_GAP_S = 30 * 60; // loads closer together than this are one visit
+
+// Records a dashboard load; returns when the previous visit ended (unix seconds), null on the first
+export function recordVisit(userId: string, now = Math.floor(Date.now() / 1000)): number | null {
+  const row = db.prepare("SELECT last_load AS last, prev_visit AS prev FROM dashboard_visits WHERE user_id = ?")
+    .get(userId) as { last: number; prev: number | null } | undefined;
+  const prev = !row ? null : now - row.last > VISIT_GAP_S ? row.last : row.prev;
+  db.prepare("INSERT OR REPLACE INTO dashboard_visits (user_id, last_load, prev_visit) VALUES (?,?,?)").run(userId, now, prev);
+  return prev;
 }
 
 // True the first time an alert is claimed for a user, false ever after (rows kept 14 days)
