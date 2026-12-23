@@ -3,7 +3,7 @@ import express, { type Request, type Response, type NextFunction } from "express
 import { createServer } from "http";
 import { readFileSync, statSync } from "fs";
 import { join } from "path";
-import { runPipeline, bestScore, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
+import { runPipeline, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
 import {
   fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, fetchMarketQuote, fetchPortfolioValue, type ClosedPosition,
 } from "./polymarket/positions.js";
@@ -213,12 +213,12 @@ function loadBoard(key: string, category: Parameters<typeof fetchCheckedLeaderbo
   return load;
 }
 
-// Win rate and wins vs losses from each trader's recent closed positions, plus our quality score for
-// traders the signal pipeline has scored (null for the rest). Attached on every response, not cached
+// Win rate and wins vs losses from each trader's recent closed positions, plus our quality score.
+// Null stats: not fetched yet. Stats with a null score: nothing to judge. Attached on every response, not cached
 // with the board, so traders fill in as the background worker and refreshes reach them.
 const withStats = (rows: LeaderboardEntry[]) => {
   wantStats(rows.map((r) => r.proxyWallet));
-  return rows.map((r) => ({ ...r, stats: tradeStats(r.proxyWallet), score: bestScore(r.proxyWallet)?.score ?? null }));
+  return rows.map((r) => ({ ...r, stats: tradeStats(r.proxyWallet), score: tradeStats(r.proxyWallet)?.score?.score ?? null }));
 };
 
 // GET /api/leaderboard?period=month&category=overall&sort=pnl
@@ -255,8 +255,9 @@ app.get("/api/traders/:wallet", async (req: Request, res: Response) => {
     res.status(400).json({ error: "wallet must be a 0x address" });
     return;
   }
+  wantStats([wallet]);
   try {
-    res.json(await traderCache(wallet, async () => {
+    const profile = await traderCache(wallet, async () => {
       const [stats, positions, trades] = await Promise.all([
         fetchTraderStats(wallet),
         fetchPositions(wallet),
@@ -266,7 +267,6 @@ app.get("/api/traders/:wallet", async (req: Request, res: Response) => {
       return {
         wallet,
         name: trades.find((t) => t.name)?.name ?? inSignals[0]?.traders.find((t) => t.wallet.toLowerCase() === wallet)?.username ?? null,
-        score: bestScore(wallet),
         ...stats,
         positions: positions
           .filter((p) => p.size > 0 && p.curPrice > 0 && p.curPrice < 1)
@@ -278,7 +278,8 @@ app.get("/api/traders/:wallet", async (req: Request, res: Response) => {
         trades,
         signals: inSignals.map((s) => ({ conditionId: s.conditionId, outcome: s.outcome, title: s.title, market: s.market, convictionScore: s.convictionScore })),
       };
-    }));
+    });
+    res.json({ ...profile, score: tradeStats(wallet)?.score ?? null }); // outside the cache: it may arrive a moment later
   } catch (e) {
     res.status(e instanceof Busy ? 429 : 502).json({ error: (e as Error).message });
   }
@@ -447,7 +448,7 @@ app.get("/api/dashboard", async (req: Request, res: Response) => {
   const [traders, markets] = await Promise.all([
     Promise.all(getFollows(userId).slice(0, max).map(async ({ wallet }) => ({
       wallet,
-      score: bestScore(wallet)?.score ?? null,
+      score: tradeStats(wallet)?.score?.score ?? null,
       winRate: tradeStats(wallet)?.winRate ?? null,
       data: await followedTrader(wallet, async () => {
         const [value, stats, trades] = await Promise.all([fetchPortfolioValue(wallet), fetchTraderStats(wallet), fetchTrades(wallet)]);

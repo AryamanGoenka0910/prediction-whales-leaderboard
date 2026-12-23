@@ -186,16 +186,12 @@ export interface Signal {
 
 export interface TraderScoreEntry { score: number; accuracy: number; market: MarketKey }
 
-// Each category's scores from its latest run, replaced whole so a trader's score can fall as well as rise.
-// shortcut: in memory, so it is empty after a restart until the first refresh finishes
-const scoresByMarket = new Map<MarketKey, Map<string, TraderScoreEntry>>();
-
-// A trader's best current score across categories, for the server's leaderboard and profiles
-export function bestScore(wallet: string): TraderScoreEntry | null {
+// A trader's best score across categories, from their finished bets; null when there is nothing to judge
+export function bestScore(closed: ClosedPosition[]): TraderScoreEntry | null {
   let best: TraderScoreEntry | null = null;
-  for (const scores of scoresByMarket.values()) {
-    const s = scores.get(wallet);
-    if (s && (!best || s.score > best.score)) best = s;
+  for (const market of Object.keys(MARKET_CONFIGS) as MarketKey[]) {
+    const s = calculateTraderScore(closed, MARKET_CONFIGS[market].slugPatterns);
+    if (s.composite > (best?.score ?? 0)) best = { score: s.composite, accuracy: s.accuracy, market };
   }
   return best;
 }
@@ -299,10 +295,6 @@ export async function runPipeline(
   if (failed > traders.length / 2) {
     throw new Error(`${failed}/${traders.length} closed-position fetches failed for ${market}`);
   }
-
-  scoresByMarket.set(market, new Map(scoredResults
-    .filter((r) => !r.failed && r.score.composite > 0) // too few bets to judge: unscored
-    .map((r) => [r.trader.proxyWallet, { score: r.score.composite, accuracy: r.score.accuracy, market }])));
 
   // Minimum composite score threshold (replaces hard 70% accuracy cutoff)
   const MIN_COMPOSITE = 0.50;
