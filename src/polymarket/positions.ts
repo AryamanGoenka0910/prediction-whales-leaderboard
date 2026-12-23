@@ -56,20 +56,32 @@ export interface ClosedPosition {
   endDate: string | null;
 }
 
+const FINISHED_ROWS = 50;
+
+// A trader's most recent finished bets. A losing bet settles at $0 with nothing to collect, so it is never "closed":
+// it stays in Polymarket's REDEEMABLE list. Counting only CLOSED hid most losses (50 wins, 0 losses for some traders).
+export function finishedPositions(wallet: string, closed: RawPosition[], uncollected: RawPosition[]): ClosedPosition[] {
+  return [...closed, ...uncollected]
+    .sort((x, y) => (y.last_event_at ?? 0) - (x.last_event_at ?? 0))
+    .slice(0, FINISHED_ROWS)
+    .map((r) => ({
+      proxyWallet: r.proxy_wallet ?? wallet,
+      conditionId: r.condition_id ?? "",
+      realizedPnl: Number(r.total_pnl ?? r.realized_pnl ?? 0), // an uncollected result is still in unrealized_pnl
+      size: Number(r.current_size ?? 0),
+      outcome: r.outcome ?? "Unknown",
+      title: r.title ?? null,
+      slug: r.slug ?? null,
+      // v2 end_date is the market's date, not when the trader closed; scoring wants recency of the close
+      endDate: r.last_event_at ? new Date(r.last_event_at * 1000).toISOString() : r.end_date ?? null,
+    }));
+}
+
 export async function fetchClosedPositions(wallet: string): Promise<ClosedPosition[]> {
-  const url = `${DATA_API}/v2/positions?user=${wallet}&status=CLOSED&limit=50&sortBy=TIMESTAMP&sortDirection=DESC`;
-  const raw = await fetchPaged<RawPosition>(url, 50);
-  return raw.map((r): ClosedPosition => ({
-    proxyWallet: r.proxy_wallet ?? wallet,
-    conditionId: r.condition_id ?? "",
-    realizedPnl: Number(r.realized_pnl ?? 0),
-    size: Number(r.current_size ?? 0),
-    outcome: r.outcome ?? "Unknown",
-    title: r.title ?? null,
-    slug: r.slug ?? null,
-    // v2 end_date is the market's date, not when the trader closed; scoring wants recency of the close
-    endDate: r.last_event_at ? new Date(r.last_event_at * 1000).toISOString() : r.end_date ?? null,
-  }));
+  const latest = (status: string) => fetchPaged<RawPosition>(
+    `${DATA_API}/v2/positions?user=${wallet}&status=${status}&limit=${FINISHED_ROWS}&sortBy=TIMESTAMP&sortDirection=DESC`, FINISHED_ROWS);
+  const [closed, uncollected] = await Promise.all([latest("CLOSED"), latest("REDEEMABLE")]);
+  return finishedPositions(wallet, closed, uncollected);
 }
 
 // Open positions for each distinct wallet, a few at a time; null where the fetch failed

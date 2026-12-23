@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { netPositions, thin, type Position } from "./positions.js";
+import { finishedPositions, netPositions, thin, type Position } from "./positions.js";
 
 const pos = (conditionId: string, outcome: string, size: number, curPrice = 0.5): Position => ({
   proxyWallet: "0x1", asset: `${conditionId}-${outcome}`, conditionId, size, avgPrice: 0.4, curPrice,
@@ -20,4 +20,13 @@ test("thin keeps evenly spaced points including both ends", () => {
   assert.deepEqual(out, [0, 25, 50, 75, 100]);
   assert.equal(thin(pts, 200), pts); // short series untouched
   assert.deepEqual(thin([], 5), []);
+});
+
+test("finishedPositions counts settled losers nobody collected, newest 50 of both lists", () => {
+  const win = { condition_id: "w", realized_pnl: 10, total_pnl: 10, last_event_at: 100 };
+  const loss = { condition_id: "l", realized_pnl: 0, total_pnl: -30, last_event_at: 200 };
+  assert.deepEqual(finishedPositions("0x1", [win], [loss]).map((p) => [p.conditionId, p.realizedPnl]), [["l", -30], ["w", 10]]);
+  const old = Array.from({ length: 50 }, (_, i) => ({ ...win, last_event_at: i }));
+  const got = finishedPositions("0x1", old, [loss]);
+  assert.deepEqual([got.length, got[0].conditionId], [50, "l"]);
 });
