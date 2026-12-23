@@ -233,6 +233,7 @@ export async function fetchMarketQuote(conditionId: string, outcome: string) {
   ))?.data ?? [];
   return {
     title: token.title ?? null,
+    eventSlug: token.event_slug ?? null,
     closed: !!token.closed,
     finalPrice: token.resolved ? token.final_price ?? null : null,
     price: history.at(-1)?.price ?? null,

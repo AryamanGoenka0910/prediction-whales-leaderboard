@@ -463,7 +463,7 @@ app.get("/api/dashboard", async (req: Request, res: Response) => {
     Promise.all(getMarketFollows(userId).slice(0, max).map(async (m) => {
       const moves = getMovesForCondition(m.conditionId, 50);
       const data = await quoteOf(m.conditionId, m.outcome).catch(() => null);
-      if (data?.title && !data.closed) wantKalshi({ conditionId: m.conditionId, outcome: m.outcome, title: data.title });
+      if (data?.title && !data.closed) wantKalshi({ conditionId: m.conditionId, outcome: m.outcome, title: data.title, eventSlug: data.eventSlug });
       const alert = alerts.find((a) => a.conditionId === m.conditionId && a.outcome === m.outcome);
       return {
         ...m,
