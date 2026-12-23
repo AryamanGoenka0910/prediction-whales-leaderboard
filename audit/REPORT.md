@@ -93,8 +93,8 @@ The final coverage critic did not accept a clean stop. Under the quick profile, 
 
 **Deferred units**
 - Background jobs and outbound fetches:
-  - Outbound URL construction in `src/api/positions.ts` and `src/kalshi.ts`.
-  - Anthropic spend.
+  - Outbound URL construction in `src/api/positions.ts` and `src/price-match.ts`.
+  - AI matching spend.
   - Watchlist values used by the monitor and alert workers.
 - `/api` input handling and validation for the history, watchlist, moves, analytics, leaderboard and follow routes. Only the traders and market routes are known to validate.
 - The Telegram alert and follow lifecycle on downgrade, unlink and re-link, including `POST /api/alerts/link`.

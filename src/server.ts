@@ -10,7 +10,7 @@ import {
 import {
   DATA_DIR, getTrackedSignals, addToWaitlist,
   getMoves, getFlows, getFlowByCategory, getFlowByHour, getActivityGrid, getPriceHistory,
-  getMovesForCondition, getTraderCountsSince, createApiKey, listApiKeys, revokeApiKeys, deleteUserData,
+  getMovesForCondition, getTraderCountsSince, deleteUserData,
   createLinkCode, redeemLinkCode, getAlertSettings, setAlertSettings, unlinkTelegram, addFollow, removeFollow, MAX_FOLLOWS,
   getFollows, getMarketFollows, addMarketFollow, removeMarketFollow, getPriceAlerts, setPriceAlert, removePriceAlert, recordVisit,
 } from "./db.js";
@@ -18,10 +18,9 @@ import { fetchCheckedLeaderboard, type LeaderboardEntry, type LeaderboardPeriod 
 import { resolveOutcomes, signalReturn, summarize } from "./signals/track-record.js";
 import { enrichSignals } from "./signals/signals.js";
 import { recordStats, startStatsWorker, tradeStats, wantStats } from "./signals/trader-stats.js";
-import { kalshiFor, syncKalshi, wantKalshi } from "./signals/kalshi.js";
 import { alertAfterRefresh, alertFollows, alertPrices } from "./alerts/alerts.js";
 import { botUsername, startTelegramBot, telegramEnabled } from "./alerts/telegram.js";
-import { requireCustomerKey, requireSharedKey } from "./auth.js";
+import { requireSharedKey } from "./auth.js";
 import { healthStatus } from "./utils/health.js";
 import { memo, missBudget, Busy } from "./utils/fetch.js";
 
@@ -104,7 +103,6 @@ async function refreshAll(): Promise<void> {
     } catch (e) {
       console.error("[track-record] resolution check failed:", (e as Error).message);
     }
-    void syncKalshi(allSignals()); // in the background: it has its own guard and logs its own errors
     // exits: sells from the hour before this refresh began (moves include each whale's last 50 trades, old ones too)
     alertAfterRefresh(before, allSignals(), getMoves(Math.floor(lastStarted / 1000) - 3600, 0, 5000))
       .catch((e) => console.error("[alerts] refresh alerts failed:", (e as Error).message));
@@ -135,8 +133,7 @@ app.use("/api", requireSharedKey(API_KEY));
 
 // GET /api/signals            → every market, strongest first
 // GET /api/signals?market=X   → one market
-// Also served to paying API customers as /v1/signals
-function signalsHandler(req: Request, res: Response) {
+app.get("/api/signals", (req: Request, res: Response) => {
   const market = req.query.market as MarketKey | undefined;
   if (market !== undefined && !MARKETS.includes(market)) {
     res.status(400).json({ error: `unknown market, expected one of: ${MARKETS.join(", ")}` });
@@ -150,14 +147,12 @@ function signalsHandler(req: Request, res: Response) {
     .filter((s) => {
       const key = `${s.conditionId}::${s.outcome}`;
       return !seen.has(key) && seen.add(key);
-    })
-    .map((s) => ({ ...s, kalshi: kalshiFor(s) }));
+    });
   res.json({
     updatedAt: Object.fromEntries(picked.map((m) => [m, latest.get(m)?.updatedAt ?? null])),
     signals,
   });
-}
-app.get("/api/signals", signalsHandler);
+});
 
 // ─── Whale moves, analytics, leaderboard ──────────────────────────────────────
 
@@ -311,19 +306,15 @@ app.get("/api/market/:conditionId", async (req: Request, res: Response) => {
   }
 });
 
-// Every signal ever flagged, with how it has done since. Also /v1/track-record for API customers.
-function trackRecordHandler(_req: Request, res: Response) {
+// Every signal ever flagged, with how it has done since.
+app.get("/api/track-record", (_req: Request, res: Response) => {
   res.json({
     ...summarize(tracked),
     signals: tracked.slice(0, 500).map((s) => ({ ...s, return: signalReturn(s) })),
   });
-}
-app.get("/api/track-record", trackRecordHandler);
-
-// ─── Paid API keys: managed by the website's server, which checks the user's plan ─
+});
 
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i; // Supabase user ids are UUIDs
-const MAX_KEYS_PER_USER = 3;
 
 const userIdOf = (req: Request, res: Response): string | null => {
   const id = String(req.query.userId ?? req.body?.userId ?? "");
@@ -331,28 +322,6 @@ const userIdOf = (req: Request, res: Response): string | null => {
   res.status(400).json({ error: "userId must be a UUID" });
   return null;
 };
-
-app.get("/api/keys", (req: Request, res: Response) => {
-  const userId = userIdOf(req, res);
-  if (userId) res.json(listApiKeys(userId));
-});
-
-// The response holds the new key: the only time it is ever shown
-app.post("/api/keys", (req: Request, res: Response) => {
-  const userId = userIdOf(req, res);
-  if (!userId) return;
-  if (listApiKeys(userId).length >= MAX_KEYS_PER_USER) {
-    res.status(409).json({ error: `at most ${MAX_KEYS_PER_USER} keys; revoke one first` });
-    return;
-  }
-  res.json(createApiKey(userId));
-});
-
-// DELETE /api/keys?userId=…&prefix=pw_xxxxxxx → one key; without prefix → every key the user holds
-app.delete("/api/keys", (req: Request, res: Response) => {
-  const userId = userIdOf(req, res);
-  if (userId) res.json({ revoked: revokeApiKeys(userId, req.query.prefix ? String(req.query.prefix) : undefined) });
-});
 
 // ─── Telegram alerts: managed by the website's server, which checks the user is Pro ─
 
@@ -463,14 +432,12 @@ app.get("/api/dashboard", async (req: Request, res: Response) => {
     Promise.all(getMarketFollows(userId).slice(0, max).map(async (m) => {
       const moves = getMovesForCondition(m.conditionId, 50);
       const data = await quoteOf(m.conditionId, m.outcome).catch(() => null);
-      if (data?.title && !data.closed) wantKalshi({ conditionId: m.conditionId, outcome: m.outcome, title: data.title, eventSlug: data.eventSlug });
       const alert = alerts.find((a) => a.conditionId === m.conditionId && a.outcome === m.outcome);
       return {
         ...m,
         icon: moves.find((x) => x.icon)?.icon ?? allSignals().find((s) => s.conditionId === m.conditionId)?.icon ?? null,
         moves,
         data,
-        kalshi: kalshiFor(m),
         alert: alert ? { target: alert.target, above: alert.above } : null,
       };
     })),
@@ -562,14 +529,6 @@ function botReply(text: string, chatId: number): string {
   return `I send Pro alerts from ${site}. To connect, open your account page there and press Connect Telegram. /stop turns alerts off.`;
 }
 
-// ─── Paid API (/v1): each customer's own key, rate limited per key ────────────
-
-const v1 = express.Router();
-v1.use(requireCustomerKey);
-v1.get("/signals", signalsHandler);
-v1.get("/track-record", trackRecordHandler);
-app.use("/v1", v1);
-
 app.post("/api/waitlist", (req: Request, res: Response) => {
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -592,7 +551,6 @@ process.on("unhandledRejection", (e) => console.error("[unhandled]", e));
 // Without a key (local development) only this machine can connect
 const server = createServer(app).listen({ port: PORT, host: API_KEY ? undefined : "127.0.0.1" }, () => {
   console.log(`Signals API on :${PORT} — refresh every ${REFRESH_MINUTES} min, auth ${API_KEY ? "on" : "OFF (dev)"}`);
-  void syncKalshi(allSignals()); // last run's signals, so Kalshi prices show before the first refresh ends
   refreshAll();
   startStatsWorker();
   startTelegramBot(botReply);

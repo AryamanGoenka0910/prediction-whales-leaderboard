@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { mkdirSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -82,20 +82,6 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
-  -- Paid API keys. Only a SHA-256 of each key is kept; the key itself is shown to its owner once.
-  -- user_id is the website's (Supabase) user id; the website decides who may hold keys.
-  CREATE TABLE IF NOT EXISTS api_keys (
-    key_hash     TEXT PRIMARY KEY,
-    prefix       TEXT NOT NULL UNIQUE, -- first characters, to tell keys apart on the account page
-    user_id      TEXT NOT NULL,
-    created_at   TEXT NOT NULL,
-    last_used_at TEXT,
-    requests     INTEGER NOT NULL DEFAULT 0,
-    revoked_at   TEXT
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
-
   -- Telegram alerts for Pro users (user_id = the website's user id; the website decides who is Pro)
   CREATE TABLE IF NOT EXISTS telegram_links (
     user_id     TEXT PRIMARY KEY,
@@ -156,18 +142,6 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_alerts_sent_at ON alerts_sent(sent_at);
-
-  -- Claude's pick of the Kalshi market that settles like each signal; ticker NULL = no match found
-  CREATE TABLE IF NOT EXISTS kalshi_matches (
-    condition_id TEXT NOT NULL,
-    outcome      TEXT NOT NULL,
-    ticker       TEXT,
-    series       TEXT,
-    side         TEXT,           -- 'yes' | 'no': the Kalshi side that wins when the signal's outcome wins
-    quality      TEXT NOT NULL,  -- 'exact' | 'close' | 'none'
-    checked_at   TEXT NOT NULL,
-    PRIMARY KEY (condition_id, outcome)
-  );
 `);
 
 // ─── Conviction Snapshots ─────────────────────────────────────────────────────
@@ -351,44 +325,6 @@ export function addToWaitlist(email: string): void {
   db.prepare("INSERT OR IGNORE INTO waitlist (email, created_at) VALUES (?,?)").run(email, new Date().toISOString());
 }
 
-// ─── Paid API keys ────────────────────────────────────────────────────────────
-
-export const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
-
-export interface ApiKeyInfo { prefix: string; createdAt: string; lastUsedAt: string | null; requests: number }
-
-// Returns the key itself: the only time it exists outside its owner's hands
-export function createApiKey(userId: string): { key: string; prefix: string } {
-  const key = `pw_${randomBytes(24).toString("base64url")}`;
-  const prefix = key.slice(0, 10);
-  db.prepare("INSERT INTO api_keys (key_hash, prefix, user_id, created_at) VALUES (?,?,?,?)")
-    .run(hashKey(key), prefix, userId, new Date().toISOString());
-  return { key, prefix };
-}
-
-export function listApiKeys(userId: string): ApiKeyInfo[] {
-  return db.prepare(`
-    SELECT prefix, created_at AS createdAt, last_used_at AS lastUsedAt, requests FROM api_keys
-    WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at
-  `).all(userId) as ApiKeyInfo[];
-}
-
-// prefix omitted: every key the user holds (their API plan ended)
-export function revokeApiKeys(userId: string, prefix?: string): number {
-  return db.prepare(`
-    UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND (? IS NULL OR prefix = ?)
-  `).run(new Date().toISOString(), userId, prefix ?? null, prefix ?? null).changes;
-}
-
-// The key's hash if it is live, and counts the request against it
-export function useApiKey(key: string): string | null {
-  const hash = hashKey(key);
-  const hit = db.prepare(`
-    UPDATE api_keys SET last_used_at = ?, requests = requests + 1 WHERE key_hash = ? AND revoked_at IS NULL
-  `).run(new Date().toISOString(), hash).changes;
-  return hit ? hash : null;
-}
-
 // ─── Telegram alerts ──────────────────────────────────────────────────────────
 
 const LINK_CODE_TTL_S = 3600;
@@ -541,34 +477,13 @@ export function claimAlert(userId: string, eventKey: string): boolean {
     .run(userId, eventKey, now).changes > 0;
 }
 
-// Account deleted on the website: every row tied to the user goes, keys included (not just revoked)
+// Account deleted on the website: every row tied to the user goes
 export function deleteUserData(userId: string): void {
   db.transaction(() => {
-    for (const table of ["api_keys", "telegram_links", "telegram_codes", "follows", "market_follows", "price_alerts", "dashboard_visits", "alerts_sent"]) {
+    for (const table of ["telegram_links", "telegram_codes", "follows", "market_follows", "price_alerts", "dashboard_visits", "alerts_sent"]) {
       db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
     }
   })();
-}
-
-// ─── Kalshi matches ───────────────────────────────────────────────────────────
-
-export interface KalshiMatch {
-  conditionId: string; outcome: string;
-  ticker: string | null; series: string | null; side: "yes" | "no" | null;
-  quality: "exact" | "close" | "none"; checkedAt: string;
-}
-
-export function getKalshiMatches(): KalshiMatch[] {
-  return db.prepare(`
-    SELECT condition_id AS conditionId, outcome, ticker, series, side, quality, checked_at AS checkedAt FROM kalshi_matches
-  `).all() as KalshiMatch[];
-}
-
-export function saveKalshiMatch(m: KalshiMatch): void {
-  db.prepare(`
-    INSERT OR REPLACE INTO kalshi_matches (condition_id, outcome, ticker, series, side, quality, checked_at)
-    VALUES (?,?,?,?,?,?,?)
-  `).run(m.conditionId, m.outcome, m.ticker, m.series, m.side, m.quality, m.checkedAt);
 }
 
 // ─── Trader stats (win rate etc.), kept so a restart doesn't blank the leaderboard ──

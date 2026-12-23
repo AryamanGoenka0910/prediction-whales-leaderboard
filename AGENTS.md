@@ -18,7 +18,7 @@ npm test
 - A `NODE_MODULE_VERSION` error from `better-sqlite3` means a different Node version installed it: switch to that
   version or run `npm rebuild better-sqlite3`.
 - Starting the server calls Polymarket straight away. For a quick local run use a small `TRADER_LIMIT`, a spare
-  `PORT` and a temporary `DATA_DIR`, and leave `TELEGRAM_BOT_TOKEN` and `ANTHROPIC_API_KEY` blank.
+  `PORT` and a temporary `DATA_DIR`, and leave `TELEGRAM_BOT_TOKEN` blank.
 
 ## Where things are
 
@@ -28,8 +28,8 @@ npm test
 | `src/main.ts` | The pipeline: score traders, net positions, build signals; category settings in `MARKET_CONFIGS` |
 | `src/db.ts` | SQLite schema and all queries |
 | `src/polymarket/` | Polymarket calls: positions, leaderboard |
-| `src/signals/` | Win rates, track record, Kalshi matching |
-| `src/auth.ts` | The key checks and rate limits for `/api` and `/v1` |
+| `src/signals/` | Win rates, track record |
+| `src/auth.ts` | The key check for `/api` |
 | `src/alerts/` | Telegram alerts |
 | `src/utils/fetch.ts` | Paging and batching for outside calls; use these so rate limits hold |
 
@@ -42,13 +42,11 @@ npm test
 - **`endDate` is only a date.** Use `marketEnded`; comparing it with the clock hides games before they start.
 - **Changed how win rates are worked out?** Raise `VERSION` in `src/signals/trader-stats.ts` so saved ones are refetched.
 - **New table with a user id?** Add it to `deleteUserData` in `src/db.ts`, or deleting an account leaves data behind.
-- **Kalshi matching costs money.** Claude is asked once per signal and the answer is saved. Keep it that way.
 - **One running instance only.** Rate limits and caches are in memory, and Telegram allows one poller per bot.
 
 ## Rules
 
-- `/api/*` is for the website's server and needs `x-api-key`. `/v1/*` is for paying customers with their own keys.
-  Validate everything that comes from a request.
+- `/api/*` is for the website's server and needs `x-api-key`. Validate everything that comes from a request.
 - If a response shape changes, update the types in `../prediction-whales/lib/signals.ts` in the same piece of work.
 - Never commit, print or log secrets. `.env` and `data/` stay out of git; `data/` holds user emails.
 - Pre-launch: no backwards-compatibility shims.

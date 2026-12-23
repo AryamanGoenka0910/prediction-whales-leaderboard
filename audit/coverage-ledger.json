@@ -119,7 +119,7 @@
     "reviewed_paths": [
       "mentions-leaderboard/src/alerts.ts",
       "mentions-leaderboard/src/api/positions.ts",
-      "mentions-leaderboard/src/kalshi.ts",
+      "mentions-leaderboard/src/price-match.ts",
       "mentions-leaderboard/src/main.ts",
       "mentions-leaderboard/src/telegram.ts",
       "mentions-leaderboard/src/utils/discord.ts",
@@ -157,11 +157,11 @@
           "prediction-whales/app/signals-table.tsx",
           "prediction-whales/app/ui.tsx",
           "mentions-leaderboard/src/main.ts",
-          "mentions-leaderboard/src/kalshi.ts"
+          "mentions-leaderboard/src/price-match.ts"
         ],
         "invariant": "Third-party strings in React/URLs/CSV cannot execute script or formulas",
         "method": "source",
-        "result": "React renders text via JSX escaping; no dangerouslySetInnerHTML in prediction-whales/app. Hrefs are server-built with fixed https prefixes (tradeUrl = https://polymarket.com/event/<slug>, Kalshi url = https://kalshi.com/markets/<series>), so no javascript: scheme; links use rel=noopener noreferrer. img src from Polymarket icon field allows at most a tracking pixel to visitors. toCsv prefixes string cells starting with = + - @ with apostrophe and RFC4180-quotes them; does not prefix leading tab/CR, a minor gap in an already minor path.",
+        "result": "React renders text via JSX escaping; no dangerouslySetInnerHTML in prediction-whales/app. Hrefs are server-built with fixed https prefixes (tradeUrl = https://polymarket.com/event/<slug>, price-match url = https://price-match.com/markets/<series>), so no javascript: scheme; links use rel=noopener noreferrer. img src from Polymarket icon field allows at most a tracking pixel to visitors. toCsv prefixes string cells starting with = + - @ with apostrophe and RFC4180-quotes them; does not prefix leading tab/CR, a minor gap in an already minor path.",
         "artifact": null
       }
     ],
@@ -183,14 +183,14 @@
       "subsystem": "profile/quick/all-in-scope-subsystems",
       "attack_class": "ATTACK-CLASSES.md#Resource and file handling"
     },
-    "surface": "Background workers and outbound fetches (refresh, stats, monitor, follow alerts, Kalshi/Anthropic, Telegram poll)",
+    "surface": "Background workers and outbound fetches (refresh, stats, monitor, follow alerts, price-match/AI matching, Telegram poll)",
     "boundary": "Third-party and stored values in outbound URLs; operator spend",
     "subsystem": "All in-scope subsystems (quick profile)",
     "attack_class": "Resource and file handling (SSRF, request-URL construction, spend)",
     "starting_paths": [
       "mentions-leaderboard/src/main.ts",
       "mentions-leaderboard/src/api/positions.ts",
-      "mentions-leaderboard/src/kalshi.ts",
+      "mentions-leaderboard/src/price-match.ts",
       "mentions-leaderboard/src/monitor.ts",
       "mentions-leaderboard/src/alerts.ts",
       "mentions-leaderboard/src/telegram.ts",
@@ -206,7 +206,7 @@
     "excluded_blocks": [
       {
         "block": "AI-AND-LLM.md#Core discipline",
-        "reason": "Anthropic call in src/kalshi.ts only picks from a fixed list with no tools; spend is covered here"
+        "reason": "AI matching call in src/price-match.ts only picks from a fixed list with no tools; spend is covered here"
       }
     ],
     "prior_status": "none",
@@ -218,7 +218,7 @@
     "local_checks": [],
     "result_fingerprints": [],
     "unresolved": [
-      "quick_profile_final_critic: no unit checked outbound URL construction (src/api/positions.ts, src/kalshi.ts), Anthropic spend (kalshi.ts max_tokens 4000) or worker loops; POST /api/watchlist conditionId/outcome/username are unvalidated and later used by monitor and alert workers"
+      "quick_profile_final_critic: no unit checked outbound URL construction (src/api/positions.ts, src/price-match.ts), AI matching spend (price-match.ts max_tokens 4000) or worker loops; POST /api/watchlist conditionId/outcome/username are unvalidated and later used by monitor and alert workers"
     ]
   },
   {

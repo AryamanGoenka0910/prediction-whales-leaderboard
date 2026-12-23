@@ -14,7 +14,7 @@ Prediction Whales flags Polymarket markets where several top traders hold the sa
 - **Stripe:** webhook sender (`prediction-whales/app/api/stripe/webhook/route.ts`).
 - **Website server:** holds `SIGNALS_API_KEY` (shared secret for `/api/*`), `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`; it is the only intended caller of `/api/*` and picks `userId` from the verified session.
 
-Protected resources: paid data before the Free delay (the Pro product), API keys, Telegram links/follows, subscription rows, waitlist emails, operator spend (Anthropic, Polymarket rate limits), Discord/Telegram channels.
+Protected resources: paid data before the Free delay (the Pro product), API keys, Telegram links/follows, subscription rows, waitlist emails, operator spend (AI matching, Polymarket rate limits), Discord/Telegram channels.
 
 ## 2. Comparable baseline
 
@@ -23,7 +23,7 @@ Stripe-subscription SaaS with Supabase magic-link auth and a bearer-key data API
 ## 3. Stack, deployment, offline limits
 
 - Website: Next.js 16.4.6 (App Router, server actions, `proxy.ts` session refresh, `cacheComponents`), React 19, Supabase SSR, Stripe SDK. No deploy config in repo (expected Vercel).
-- API: Node 22, Express 4, better-sqlite3, tsx; `mentions-leaderboard/Dockerfile` (NODE_ENV=production, DATA_DIR=/data, no USER directive). Background jobs: Polymarket refresh, stats worker, Telegram long poll, follow alerts, Kalshi matching via Anthropic.
+- API: Node 22, Express 4, better-sqlite3, tsx; `mentions-leaderboard/Dockerfile` (NODE_ENV=production, DATA_DIR=/data, no USER directive). Background jobs: Polymarket refresh, stats worker, Telegram long poll, follow alerts, price-match matching via AI matching.
 - Execution: this run is source-only. The host cannot OS-enforce a per-process memory limit, so no target code (tests, servers, harnesses) is executed. Decisive runtime facts become `needs_validation`.
 
 ## 4. Entry surfaces and key paths
@@ -35,7 +35,7 @@ Stripe-subscription SaaS with Supabase magic-link auth and a bearer-key data API
 - API `/v1/*` (`src/server.ts:486-529`): per-customer key (SHA-256 lookup), per-IP bad-key limiter, per-key 60/min, both in memory.
 - `/health` unauthenticated.
 - Telegram poller (`src/telegram.ts:54-78`) → `botReply` (`src/server.ts:467-481`).
-- Outbound renderers of third-party (Polymarket/Kalshi) strings: React text and `<img src>`/`<a href>` on the website; Telegram HTML (`src/alerts.ts`, `escapeHtml` in `src/telegram.ts`); Discord webhook text (`src/utils/discord.ts`); CSV (`prediction-whales/lib/format.ts` `toCsv`).
+- Outbound renderers of third-party (Polymarket/price-match) strings: React text and `<img src>`/`<a href>` on the website; Telegram HTML (`src/alerts.ts`, `escapeHtml` in `src/telegram.ts`); Discord webhook text (`src/utils/discord.ts`); CSV (`prediction-whales/lib/format.ts` `toCsv`).
 - Persistence: SQLite `tracker.db` (api_keys hashes, telegram_links, follows, waitlist, signals); Supabase `public.subscriptions` (RLS select-own; writes via service role).
 
 ## 5. Trust boundaries and strongest controls
@@ -53,7 +53,7 @@ Stripe-subscription SaaS with Supabase magic-link auth and a bearer-key data API
 
 ## 6. Starting paths
 
-`prediction-whales/app/account-actions.ts`, `prediction-whales/app/actions.ts`, `prediction-whales/lib/plan.ts`, `prediction-whales/lib/stripe.ts`, `prediction-whales/lib/signals.ts`, `prediction-whales/app/api/stripe/webhook/route.ts`, `prediction-whales/app/auth/callback/route.ts`, `prediction-whales/proxy.ts`, `mentions-leaderboard/src/server.ts`, `mentions-leaderboard/src/db.ts`, `mentions-leaderboard/src/telegram.ts`, `mentions-leaderboard/src/alerts.ts`, `mentions-leaderboard/src/utils/discord.ts`, `mentions-leaderboard/src/api/positions.ts`, `mentions-leaderboard/src/main.ts`, `mentions-leaderboard/src/kalshi.ts`.
+`prediction-whales/app/account-actions.ts`, `prediction-whales/app/actions.ts`, `prediction-whales/lib/plan.ts`, `prediction-whales/lib/stripe.ts`, `prediction-whales/lib/signals.ts`, `prediction-whales/app/api/stripe/webhook/route.ts`, `prediction-whales/app/auth/callback/route.ts`, `prediction-whales/proxy.ts`, `mentions-leaderboard/src/server.ts`, `mentions-leaderboard/src/db.ts`, `mentions-leaderboard/src/telegram.ts`, `mentions-leaderboard/src/alerts.ts`, `mentions-leaderboard/src/utils/discord.ts`, `mentions-leaderboard/src/api/positions.ts`, `mentions-leaderboard/src/main.ts`, `mentions-leaderboard/src/price-match.ts`.
 
 ## 7. Prior coverage
 
@@ -66,4 +66,4 @@ No prior run or ledger exists for this repo. Nothing is carried or excluded.
 - `CLIENT-SIDE.md`: third-party strings and URLs rendered in the browser (`href`, `img src`).
 - `RESOURCE-EXHAUSTION-AND-AVAILABILITY.md`: unauthenticated waitlist/magic-link work and in-memory `/v1` limiters.
 - `DATA-ISOLATION-AND-LIFECYCLE.md`: Free/Pro gating across derived pages and caches.
-- Not selected: AI-AND-LLM (Anthropic only picks a ticker from a fixed list in `src/kalshi.ts`; no tools, no user-controlled prompt), CLOUD-AND-DEPLOYMENT (no IaC beyond one Dockerfile), SUPPLY-CHAIN (no CI or release pipeline in repo), DESKTOP-MOBILE, MEMORY-SAFETY (no native code).
+- Not selected: AI-AND-LLM (AI matching only picks a ticker from a fixed list in `src/price-match.ts`; no tools, no user-controlled prompt), CLOUD-AND-DEPLOYMENT (no IaC beyond one Dockerfile), SUPPLY-CHAIN (no CI or release pipeline in repo), DESKTOP-MOBILE, MEMORY-SAFETY (no native code).

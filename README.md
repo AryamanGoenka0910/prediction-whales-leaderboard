@@ -63,7 +63,7 @@ across both (429 beyond that) so public pages can't use up the Polymarket rate l
 Run exactly **one instance**: Telegram long polling allows one poller per bot token, and the rate limits and caches are in memory.
 
 1. Build from the `Dockerfile` (Node 22). Mount a persistent volume at `/data`.
-2. Set env: `NODE_ENV=production`, `DATA_DIR=/data`, `API_KEY` (same value as the website's `SIGNALS_API_KEY`), plus optional `TELEGRAM_BOT_TOKEN`, `SITE_URL`, `ANTHROPIC_API_KEY`. In production the server exits at startup if `API_KEY` or `DATA_DIR` is missing.
+2. Set env: `NODE_ENV=production`, `DATA_DIR=/data`, `API_KEY` (same value as the website's `SIGNALS_API_KEY`), plus optional `TELEGRAM_BOT_TOKEN`, `SITE_URL`. In production the server exits at startup if `API_KEY` or `DATA_DIR` is missing.
 3. Fly: `fly launch --no-deploy`, `fly volumes create data --size 1`, add `[mounts] source="data" destination="/data"` and an HTTP check on `/health` to `fly.toml`, then `fly deploy`. Railway: add a volume mounted at `/data`.
 4. Point the website's `SIGNALS_API_URL` at the deployed address.
 5. Backups: `npm run backup` writes a consistent copy to `$DATA_DIR/backups/` and keeps the newest 7. Run it daily (Fly: `fly ssh console -C "npm run backup"` from a scheduler, or a cron in the container) and copy the files off the volume.
