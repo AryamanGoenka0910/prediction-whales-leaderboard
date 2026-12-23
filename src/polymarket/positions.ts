@@ -1,4 +1,4 @@
-import { fetchPaged, fetchWithRetry, batchedPromiseAll } from "../utils/fetch.js";
+import { fetchPaged, fetchWithRetry } from "../utils/fetch.js";
 
 const DATA_API = "https://data-api.polymarket.com";
 
@@ -84,13 +84,6 @@ export async function fetchClosedPositions(wallet: string): Promise<ClosedPositi
   return finishedPositions(wallet, closed, uncollected);
 }
 
-// Open positions for each distinct wallet, a few at a time; null where the fetch failed
-export async function fetchPositionsByWallet(wallets: string[]): Promise<Map<string, Position[] | null>> {
-  const unique = [...new Set(wallets)];
-  const lists = await batchedPromiseAll(unique, (w) => fetchPositions(w).catch(() => null), 5, 200);
-  return new Map(unique.map((w, i) => [w, lists[i]]));
-}
-
 export async function fetchPositions(wallet: string): Promise<Position[]> {
   // status defaults to OPEN on v2
   const url = `${DATA_API}/v2/positions?user=${wallet}&limit=500`;
@@ -117,6 +110,11 @@ export async function fetchPositions(wallet: string): Promise<Position[]> {
     redeemable: r.redeemable ?? false,
   }));
 }
+
+// Polymarket gives only a date, sometimes the day before a US evening game finishes (in UTC), so allow two days.
+// Settled markets are recognised by their price, not by this.
+export const marketEnded = (endDate: string | null | undefined, now = Date.now()): boolean =>
+  !!endDate && Date.parse(endDate) + 2 * 86_400_000 <= now;
 
 export interface Trade {
   tx: string;

@@ -40,8 +40,7 @@ export function tradeStats(wallet: string): TradeStats | null {
   return stats.get(wallet.toLowerCase()) ?? null;
 }
 
-// Traders shown on a leaderboard without stats are fetched in the background, 5 a second (same pace as
-// fetchPositionsByWallet): a board of 100 fills in ~20s without bursting Polymarket's rate limit
+// Traders shown on a leaderboard without stats are fetched in the background, 5 a second: a board of 100 fills in ~20s without bursting Polymarket's rate limit
 const MAX_QUEUE = 500;
 const queue = new Set<string>();
 

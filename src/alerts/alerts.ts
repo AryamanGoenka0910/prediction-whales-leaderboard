@@ -36,9 +36,14 @@ export function signalEvents(before: Set<string>, now: SignalLike[]): AlertEvent
   }));
 }
 
-// A signal's own whales selling that side, $500 or more
+// A signal's own whales selling that side, $500 or more. `signals` may list one signal twice (before and after a
+// refresh): a whale who sold everything is only in the earlier one.
 export function exitEvents(moves: Move[], signals: SignalLike[]): AlertEvent[] {
-  const whales = new Map(signals.map((s) => [keyOf(s), new Set(s.traders.map((t) => t.wallet.toLowerCase()))]));
+  const whales = new Map<string, Set<string>>();
+  for (const s of signals) {
+    const set = whales.get(keyOf(s)) ?? whales.set(keyOf(s), new Set()).get(keyOf(s))!;
+    for (const t of s.traders) set.add(t.wallet.toLowerCase());
+  }
   return moves
     .filter((m) => m.side === "SELL" && m.usd >= EXIT_MIN_USD && whales.get(keyOf(m))?.has(m.wallet.toLowerCase()))
     .map((m) => ({
@@ -63,20 +68,41 @@ export function formatMessage(lines: string[]): string {
   return [...shown, ...(more > 0 ? [`…and ${more} more${SITE ? ` on <a href="${SITE}/signals">the site</a>` : ""}`] : [])].join("\n\n");
 }
 
+// Alerts Telegram failed to take, sent again with the user's next message or 2 minutes later, for about half an hour
+// shortcut: in memory, so a restart during a Telegram outage loses them; store them if that happens
+const unsent = new Map<string, { events: AlertEvent[]; tries: number }>();
+const MAX_TRIES = 15;
+
 // Sends what the user hasn't had yet; a chat that blocked the bot is unlinked
-async function deliver(user: AlertUser, events: AlertEvent[]): Promise<void> {
-  const fresh = events.filter((e) => claimAlert(user.userId, e.key));
+export async function deliver(user: AlertUser, events: AlertEvent[]): Promise<void> {
+  const waiting = unsent.get(user.userId);
+  unsent.delete(user.userId);
+  const fresh = [...(waiting?.events ?? []), ...events.filter((e) => claimAlert(user.userId, e.key))];
   if (!fresh.length) return;
-  if ((await sendTelegram(user.chatId, formatMessage(fresh.map((e) => e.line)))) === "blocked") {
-    unlinkTelegram({ chatId: user.chatId });
+  const sent = await sendTelegram(user.chatId, formatMessage(fresh.map((e) => e.line)));
+  if (sent === "blocked") unlinkTelegram({ chatId: user.chatId });
+  if (sent !== "failed") return;
+  const tries = (waiting?.tries ?? 0) + 1;
+  if (tries >= MAX_TRIES) return console.error(`[alerts] gave up on ${fresh.length} alert(s) after ${tries} tries`);
+  const added = unsent.get(user.userId)?.events ?? []; // another run may have failed meanwhile
+  unsent.set(user.userId, { events: [...fresh, ...added], tries });
+}
+
+export async function retryUnsent(): Promise<void> {
+  if (!unsent.size) return;
+  const users = new Map(getAlertUsers().map((u) => [u.userId, u]));
+  for (const id of [...unsent.keys()]) {
+    const user = users.get(id);
+    if (user) await deliver(user, []);
+    else unsent.delete(id); // turned alerts off
   }
 }
 
 // After a refresh: new signals (unless the feed was empty, i.e. a cold start) and whale exits since it began
-export async function alertAfterRefresh(before: Set<string>, signals: SignalLike[], moves: Move[]): Promise<void> {
+export async function alertAfterRefresh(before: SignalLike[], signals: SignalLike[], moves: Move[]): Promise<void> {
   if (!telegramEnabled) return;
-  const newSignals = before.size ? signalEvents(before, signals) : [];
-  const exits = exitEvents(moves, signals);
+  const newSignals = before.length ? signalEvents(new Set(before.map(keyOf)), signals) : [];
+  const exits = exitEvents(moves, [...before, ...signals]);
   for (const user of getAlertUsers()) {
     await deliver(user, [...(user.newSignals ? newSignals : []), ...(user.exits ? exits : [])]);
   }
@@ -89,6 +115,7 @@ export async function alertFollows(): Promise<void> {
   if (!telegramEnabled || polling) return;
   polling = true;
   try {
+    await retryUnsent();
     const follows = getFollows();
     if (!follows.length) return;
     const wallets = [...new Set(follows.map((f) => f.wallet))];

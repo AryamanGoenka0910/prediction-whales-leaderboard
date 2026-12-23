@@ -1,12 +1,11 @@
-import "dotenv/config"; // first: db.ts and discord.ts read env at import time
+import "dotenv/config"; // first: db.ts reads env at import time
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { pathToFileURL } from "url";
 import { fetchCheckedLeaderboard, type MarketCategory } from "./polymarket/leaderboard.js";
-import { fetchPositions, fetchClosedPositions, fetchTrades, netPositions, type ClosedPosition } from "./polymarket/positions.js";
+import { fetchPositions, fetchClosedPositions, fetchTrades, marketEnded, netPositions, type ClosedPosition, type Position } from "./polymarket/positions.js";
 import { batchedPromiseAll } from "./utils/fetch.js";
 import { saveConvictionSnapshots, saveMoves, DATA_DIR, type Move } from "./db.js";
-import { alertBulkConviction } from "./alerts/discord.js";
 
 // ─── Market Configs ───────────────────────────────────────────────────────────
 export type MarketKey = "mentions" | "elections" | "crypto" | "sports" | "economics" | "politics" | "finance";
@@ -112,6 +111,8 @@ interface TraderScore {
   composite:       number;  // final weighted score
 }
 
+const MIN_DECIDED = 10; // fewer wins and losses than this prove nothing: one lucky bet would score 1.00
+
 export function calculateTraderScore(
   closedPositions: ClosedPosition[],
   slugPatterns: string[]
@@ -130,13 +131,14 @@ export function calculateTraderScore(
   // 1. Raw + recency-weighted accuracy (exponential decay 0.95^i)
   const DECAY = 0.95;
   let weightedWins = 0, totalWeight = 0, totalWins = 0;
-  for (let i = 0; i < sorted.length; i++) {
+  const decided = sorted.filter((p) => p.realizedPnl !== 0); // break-even bets don't count, as in closedStats
+  for (let i = 0; i < decided.length; i++) {
     const w   = Math.pow(DECAY, i);
-    const win = sorted[i].realizedPnl > 0;
+    const win = decided[i].realizedPnl > 0;
     if (win) { weightedWins += w; totalWins++; }
     totalWeight += w;
   }
-  const accuracy        = totalWins / sorted.length;
+  const accuracy        = decided.length ? totalWins / decided.length : 0;
   const recencyAccuracy = totalWeight > 0 ? weightedWins / totalWeight : 0;
 
   // 2. PnL quality: avg_win / (avg_win + avg_loss), normalised to 0–1
@@ -157,7 +159,7 @@ export function calculateTraderScore(
   const domainTrades = sorted.filter((p) => matchesMarket(p.slug, slugPatterns)).length;
   const domainExpertise = domainTrades / sorted.length;
 
-  const composite = 0.40 * recencyAccuracy + 0.35 * pnlQuality + 0.25 * domainExpertise;
+  const composite = decided.length < MIN_DECIDED ? 0 : 0.40 * recencyAccuracy + 0.35 * pnlQuality + 0.25 * domainExpertise;
 
   return { accuracy, recencyAccuracy, pnlQuality, domainExpertise, composite };
 }
@@ -196,6 +198,53 @@ export function bestScore(wallet: string): TraderScoreEntry | null {
     if (s && (!best || s.score > best.score)) best = s;
   }
   return best;
+}
+
+type Holder = Omit<Signal["traders"][number], "avgPrice" | "size"> & { positions: Position[] };
+
+// Market sides that 3 or more qualified traders hold, strongest first
+export function buildSignals(holders: Holder[], market: MarketKey, now = Date.now()): Signal[] {
+  const conviction: Record<string, Omit<Signal, "convictionScore">> = {};
+
+  for (const { positions, ...trader } of holders) {
+    // net first, so a hedge's far leg can't slip past the price filter and count on its own
+    const live = netPositions(positions).filter(
+      (p) =>
+        matchesMarket(p.eventSlug, MARKET_CONFIGS[market].slugPatterns) &&
+        p.curPrice > 0 &&
+        p.curPrice < 0.90 &&
+        p.size > 0 &&
+        !marketEnded(p.endDate, now)
+    );
+    for (const pos of live) {
+      const signal = (conviction[`${pos.conditionId}::${pos.outcome}`] ??= {
+        conditionId: pos.conditionId,
+        title:       pos.title ?? pos.eventSlug ?? "Unknown",
+        outcome:     pos.outcome,
+        curPrice:    pos.curPrice,
+        eventSlug:   pos.eventSlug,
+        icon:        pos.icon,
+        endDate:     pos.endDate,
+        tradeUrl:    pos.eventSlug ? `https://polymarket.com/event/${pos.eventSlug}` : null,
+        market,
+        traders:     [],
+      });
+      signal.traders.push({ ...trader, avgPrice: pos.avgPrice, size: pos.size });
+    }
+  }
+
+  // Noise floor: three lottery tickets are not a signal
+  const MIN_PRICE = 0.05;
+  const MIN_WHALE_CAPITAL = 1000; // USD, combined current value of the traders' positions
+
+  return Object.values(conviction)
+    .filter((m) =>
+      m.traders.length > 2 &&
+      m.curPrice >= MIN_PRICE &&
+      m.traders.reduce((s, t) => s + t.size, 0) * m.curPrice >= MIN_WHALE_CAPITAL
+    )
+    .map((m) => ({ ...m, convictionScore: parseFloat(m.traders.reduce((s, t) => s + t.compositeScore, 0).toFixed(3)) }))
+    .sort((a, b) => b.convictionScore - a.convictionScore);
 }
 
 // closedCache: pass one Map across a refresh so markets sharing a leaderboard (elections, politics)
@@ -252,7 +301,7 @@ export async function runPipeline(
   }
 
   scoresByMarket.set(market, new Map(scoredResults
-    .filter((r) => !r.failed)
+    .filter((r) => !r.failed && r.score.composite > 0) // too few bets to judge: unscored
     .map((r) => [r.trader.proxyWallet, { score: r.score.composite, accuracy: r.score.accuracy, market }])));
 
   // Minimum composite score threshold (replaces hard 70% accuracy cutoff)
@@ -273,89 +322,36 @@ export async function runPipeline(
     qualifiedTraders,
     async ({ trader, score }) => {
       const [positions, trades] = await Promise.all([
-        fetchPositions(trader.proxyWallet),
+        fetchPositions(trader.proxyWallet).catch(() => null),
         fetchTrades(trader.proxyWallet).catch(() => []), // the feed is secondary: never fail a signal run over it
       ]);
       for (const t of trades) {
         moves.push({ ...t, usd: t.size * t.price, username: trader.userName, market });
       }
-      const now = Date.now();
-      // net first, so a hedge's far leg can't slip past the price filter and count on its own
-      const filtered = netPositions(positions).filter(
-        (p) =>
-          matchesMarket(p.eventSlug, config.slugPatterns) &&
-          p.curPrice > 0 &&
-          p.curPrice < 0.90 &&
-          p.size > 0 &&
-          (p.endDate === null || new Date(p.endDate).getTime() > now)
-      );
-      return {
+      return positions && {
         rank:           trader.rank,
         wallet:         trader.proxyWallet,
         username:       trader.userName,
         accuracy:       parseFloat((score.accuracy * 100).toFixed(1)),
         compositeScore: parseFloat(score.composite.toFixed(4)),
         pnl:            trader.pnl,
-        positions:      filtered,
+        positions,
       };
     },
     5,
     300
   );
 
-  const totalPositions = positionResults.reduce((s, r) => s + r.positions.length, 0);
-  console.log(`  → ${totalPositions} positions (curPrice < $0.90) across ${qualifiedTraders.length} traders`);
+  // One trader who can't be loaded is left out; if most can't, keep the last good signals
+  const holders = positionResults.filter((r) => r !== null);
+  const missing = positionResults.length - holders.length;
+  if (missing > positionResults.length / 2) {
+    throw new Error(`${missing}/${positionResults.length} open-position fetches failed for ${market}`);
+  }
+  if (missing) console.warn(`  → ${missing} trader(s) left out: open positions could not be loaded`);
 
   // 4. High-conviction: 3+ traders same side, ranked by sum of composite scores
-  const conviction: Record<string, Omit<Signal, "convictionScore">> = {};
-
-  for (const result of positionResults) {
-    for (const pos of result.positions) {
-      const key = `${pos.conditionId}::${pos.outcome}`;
-      if (!conviction[key]) {
-        conviction[key] = {
-          conditionId: pos.conditionId,
-          title:       pos.title ?? pos.eventSlug ?? "Unknown",
-          outcome:     pos.outcome,
-          curPrice:    pos.curPrice,
-          eventSlug:   pos.eventSlug,
-          icon:        pos.icon,
-          endDate:     pos.endDate,
-          tradeUrl:    pos.eventSlug ? `https://polymarket.com/event/${pos.eventSlug}` : null,
-          market,
-          traders:     [],
-        };
-      }
-      conviction[key].traders.push({
-        rank:          result.rank,
-        username:      result.username,
-        wallet:        result.wallet,
-        pnl:           result.pnl,
-        accuracy:      result.accuracy,
-        compositeScore:result.compositeScore,
-        avgPrice:      pos.avgPrice,
-        size:          pos.size,
-      });
-    }
-  }
-
-  // Noise floor: three lottery tickets are not a signal
-  const MIN_PRICE = 0.05;
-  const MIN_WHALE_CAPITAL = 1000; // USD, combined current value of the traders' positions
-
-  const hotMarkets = Object.values(conviction)
-    .filter((m) =>
-      m.traders.length > 2 &&
-      m.curPrice >= MIN_PRICE &&
-      m.traders.reduce((s, t) => s + t.size, 0) * m.curPrice >= MIN_WHALE_CAPITAL
-    )
-    .map((m) => ({
-      ...m,
-      convictionScore: parseFloat(
-        m.traders.reduce((s, t) => s + t.compositeScore, 0).toFixed(3)
-      ),
-    }))
-    .sort((a, b) => b.convictionScore - a.convictionScore);
+  const hotMarkets = buildSignals(holders, market);
 
   // 5. Persist results
   await mkdir(DATA_DIR, { recursive: true });
@@ -395,18 +391,6 @@ export async function runPipeline(
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { limit, market } = parseArgs();
   runPipeline(market, limit)
-    .then((hotMarkets) =>
-      alertBulkConviction(
-        hotMarkets.map((m) => ({
-          title:           m.title,
-          outcome:         m.outcome,
-          curPrice:        m.curPrice,
-          traders:         m.traders.length,
-          convictionScore: m.convictionScore,
-        })),
-        MARKET_CONFIGS[market].label
-      )
-    )
     .catch((err) => {
       console.error("[fatal]", err);
       process.exit(1);

@@ -5,7 +5,8 @@ import { mkdirSync } from "fs";
 const dir = "/tmp/pw-test-alerts-" + process.pid;
 mkdirSync(dir, { recursive: true });
 process.env.DATA_DIR = dir; // before db.ts loads, so the real tracker.db is never touched
-const { signalEvents, exitEvents, followEvents, formatMessage, priceHit } = await import("./alerts.js");
+process.env.TELEGRAM_BOT_TOKEN = "test"; // fetch is stubbed where it would be used
+const { deliver, retryUnsent, signalEvents, exitEvents, followEvents, formatMessage, priceHit } = await import("./alerts.js");
 const db = await import("../db.js");
 
 const sig = (conditionId: string, outcome: string, wallets: string[]) => ({
@@ -107,4 +108,34 @@ test("recordVisit: loads within half an hour are one visit", () => {
   assert.equal(db.recordVisit(u, 10_600), null);
   assert.equal(db.recordVisit(u, 20_000), 10_600);
   assert.equal(db.recordVisit(u, 20_060), 10_600); // a reload keeps the same "since"
+});
+
+test("exitEvents: a whale who sold everything is only in the signal from before the refresh", () => {
+  const before = [sig("c1", "Yes", ["0xw1", "0xw2"])], now = [sig("c1", "Yes", ["0xw2"])];
+  assert.equal(exitEvents([move({})], now).length, 0);
+  assert.equal(exitEvents([move({})], [...before, ...now]).length, 1);
+  assert.equal(exitEvents([move({ wallet: "0xw2" })], [...before, ...now]).length, 1);
+});
+
+test("deliver: an alert Telegram didn't take is sent again, once", async () => {
+  const userId = "99999999-9999-9999-9999-999999999999";
+  db.redeemLinkCode(db.createLinkCode(userId), 999);
+  const user = db.getAlertUsers().find((u) => u.userId === userId)!;
+  const realFetch = globalThis.fetch, texts: string[] = [];
+  let up = false;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    if (!up) return new Response("{}", { status: 502 });
+    texts.push(JSON.parse(String(init.body)).text);
+    return Response.json({ ok: true, result: {} });
+  }) as typeof fetch;
+  try {
+    await deliver(user, [{ key: "k1", line: "one" }]);
+    up = true;
+    await retryUnsent();
+    await retryUnsent();
+    await deliver(user, [{ key: "k1", line: "one" }]);
+    assert.deepEqual(texts, ["one"]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

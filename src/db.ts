@@ -24,19 +24,6 @@ db.exec(`
     at     INTEGER NOT NULL
   );
 
-  CREATE TABLE IF NOT EXISTS watchlist (
-    condition_id  TEXT NOT NULL,
-    wallet        TEXT NOT NULL,
-    username      TEXT,
-    title         TEXT,
-    outcome       TEXT NOT NULL,
-    entry_price   REAL NOT NULL,
-    size_at_flag  REAL NOT NULL,
-    flagged_at    TEXT NOT NULL,
-    market_file   TEXT NOT NULL,
-    PRIMARY KEY (condition_id, wallet, outcome)
-  );
-
   CREATE TABLE IF NOT EXISTS conviction_snapshots (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     condition_id     TEXT    NOT NULL,
@@ -88,6 +75,7 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_moves_ts ON whale_moves(ts);
+  CREATE INDEX IF NOT EXISTS idx_moves_condition ON whale_moves(condition_id, ts);
 
   CREATE TABLE IF NOT EXISTS waitlist (
     email      TEXT PRIMARY KEY,
@@ -167,6 +155,8 @@ db.exec(`
     PRIMARY KEY (user_id, event_key)
   );
 
+  CREATE INDEX IF NOT EXISTS idx_alerts_sent_at ON alerts_sent(sent_at);
+
   -- Claude's pick of the Kalshi market that settles like each signal; ticker NULL = no match found
   CREATE TABLE IF NOT EXISTS kalshi_matches (
     condition_id TEXT NOT NULL,
@@ -180,91 +170,7 @@ db.exec(`
   );
 `);
 
-// Older databases keyed the watchlist on condition_id alone: rebuild with the
-// (condition_id, wallet, outcome) key so several traders on one market can be watched.
-const watchPk = (db.pragma("table_info(watchlist)") as { name: string; pk: number }[]).filter((c) => c.pk > 0);
-if (watchPk.length === 1) {
-  db.transaction(() => {
-    db.exec(`
-      ALTER TABLE watchlist RENAME TO watchlist_old;
-      CREATE TABLE watchlist (
-        condition_id TEXT NOT NULL, wallet TEXT NOT NULL, username TEXT, title TEXT, outcome TEXT NOT NULL,
-        entry_price REAL NOT NULL, size_at_flag REAL NOT NULL, flagged_at TEXT NOT NULL, market_file TEXT NOT NULL,
-        PRIMARY KEY (condition_id, wallet, outcome)
-      );
-      INSERT INTO watchlist SELECT condition_id, wallet, username, title, outcome,
-        entry_price, size_at_flag, flagged_at, market_file FROM watchlist_old;
-      DROP TABLE watchlist_old;
-    `);
-  })();
-  console.log("[db] Rebuilt watchlist with a per-trader key");
-}
-db.exec("DROP TABLE IF EXISTS position_history"); // was written by the monitor, never read
-
-// ─── Watchlist ────────────────────────────────────────────────────────────────
-
-export interface WatchEntry {
-  conditionId: string;
-  wallet:      string;
-  username:    string | null;
-  title:       string | null;
-  outcome:     string;
-  entryPrice:  number;
-  sizeAtFlag:  number;
-  flaggedAt:   string;
-  marketFile:  string;
-}
-
-export function getWatchlist(): WatchEntry[] {
-  return (db.prepare("SELECT * FROM watchlist").all() as Record<string, unknown>[]).map(r => ({
-    conditionId: r["condition_id"] as string,
-    wallet:      r["wallet"]       as string,
-    username:    (r["username"]    as string | null) ?? null,
-    title:       (r["title"]       as string | null) ?? null,
-    outcome:     r["outcome"]      as string,
-    entryPrice:  r["entry_price"]  as number,
-    sizeAtFlag:  r["size_at_flag"] as number,
-    flaggedAt:   r["flagged_at"]   as string,
-    marketFile:  r["market_file"]  as string,
-  }));
-}
-
-export function addToWatchlist(entry: WatchEntry): boolean {
-  return db.prepare(`
-    INSERT OR IGNORE INTO watchlist
-      (condition_id, wallet, username, title, outcome, entry_price, size_at_flag, flagged_at, market_file)
-    VALUES (?,?,?,?,?,?,?,?,?)
-  `).run(
-    entry.conditionId, entry.wallet, entry.username, entry.title,
-    entry.outcome, entry.entryPrice, entry.sizeAtFlag, entry.flaggedAt, entry.marketFile
-  ).changes > 0;
-}
-
-export function removeFromWatchlist(conditionId: string, wallet: string, outcome: string): boolean {
-  return db.prepare("DELETE FROM watchlist WHERE condition_id = ? AND wallet = ? AND outcome = ?")
-    .run(conditionId, wallet, outcome).changes > 0;
-}
-
-export type PositionState = "open" | "partial" | "closed";
-
-// One rule for the API and the monitor: "partial" once the trader has sold more than 20% of the flagged size
-export function positionState(sizeAtFlag: number, currentSize: number): PositionState {
-  if (currentSize <= 0) return "closed";
-  return sizeAtFlag > 0 && (sizeAtFlag - currentSize) / sizeAtFlag > 0.2 ? "partial" : "open";
-}
-
 // ─── Conviction Snapshots ─────────────────────────────────────────────────────
-
-export interface ConvictionSnapshot {
-  conditionId:     string;
-  outcome:         string;
-  title:           string | null;
-  curPrice:        number;
-  traderCount:     number;
-  convictionScore: number;
-  market:          string;
-  snapshottedAt:   string;
-}
 
 export function saveConvictionSnapshots(
   markets: { conditionId: string; outcome: string; title: string; curPrice: number; convictionScore: number; traders: unknown[] }[],
@@ -281,26 +187,6 @@ export function saveConvictionSnapshots(
       stmt.run(m.conditionId, m.outcome, m.title, m.curPrice, m.traders.length, m.convictionScore, market, now);
     }
   })(markets);
-}
-
-export function getConvictionHistory(conditionId: string): ConvictionSnapshot[] {
-  return (
-    db.prepare(`
-      SELECT * FROM conviction_snapshots
-      WHERE condition_id = ?
-      ORDER BY snapshotted_at DESC
-      LIMIT 100
-    `).all(conditionId) as Record<string, unknown>[]
-  ).map(r => ({
-    conditionId:     r["condition_id"]     as string,
-    outcome:         r["outcome"]          as string,
-    title:           (r["title"]           as string | null) ?? null,
-    curPrice:        r["cur_price"]        as number,
-    traderCount:     r["trader_count"]     as number,
-    convictionScore: r["conviction_score"] as number,
-    market:          r["market"]           as string,
-    snapshottedAt:   r["snapshotted_at"]   as string,
-  }));
 }
 
 // ─── Track record ─────────────────────────────────────────────────────────────

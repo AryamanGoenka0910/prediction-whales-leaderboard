@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { fetchWithRetry } from "../utils/fetch.js";
+import { marketEnded } from "../polymarket/positions.js";
 import { getKalshiMatches, saveKalshiMatch, type KalshiMatch } from "../db.js";
 
 // Kalshi's price beside each signal. Claude (the cheapest model, at low effort) picks the Kalshi market
@@ -218,7 +219,7 @@ export async function syncKalshi(fromFeed: SignalRef[]): Promise<void> {
   running = true;
   try {
     const signals = [...fromFeed, ...wanted.values()];
-    const due = signals.filter((s) => !fresh(matches.get(keyOf(s))) && !(s.endDate && Date.parse(s.endDate) < Date.now()));
+    const due = signals.filter((s) => !fresh(matches.get(keyOf(s))) && !marketEnded(s.endDate));
     if (due.length && !process.env.ANTHROPIC_API_KEY) {
       if (!warned) console.warn("[kalshi] ANTHROPIC_API_KEY not set: no new Kalshi matches");
       warned = true;

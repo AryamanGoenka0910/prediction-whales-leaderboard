@@ -3,16 +3,14 @@ import express, { type Request, type Response, type NextFunction } from "express
 import { createServer } from "http";
 import { readFileSync, statSync } from "fs";
 import { join } from "path";
-import { timingSafeEqual } from "crypto";
 import { runPipeline, bestScore, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
 import {
-  fetchPositionsByWallet, fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, fetchMarketQuote, fetchPortfolioValue, type ClosedPosition,
+  fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, fetchMarketQuote, fetchPortfolioValue, type ClosedPosition,
 } from "./polymarket/positions.js";
 import {
-  getConvictionHistory, getWatchlist, addToWatchlist, removeFromWatchlist, DATA_DIR,
-  getTrackedSignals, addToWaitlist, positionState,
+  DATA_DIR, getTrackedSignals, addToWaitlist,
   getMoves, getFlows, getFlowByCategory, getFlowByHour, getActivityGrid, getPriceHistory,
-  getMovesForCondition, getTraderCountsSince, createApiKey, listApiKeys, revokeApiKeys, useApiKey, deleteUserData,
+  getMovesForCondition, getTraderCountsSince, createApiKey, listApiKeys, revokeApiKeys, deleteUserData,
   createLinkCode, redeemLinkCode, getAlertSettings, setAlertSettings, unlinkTelegram, addFollow, removeFollow, MAX_FOLLOWS,
   getFollows, getMarketFollows, addMarketFollow, removeMarketFollow, getPriceAlerts, setPriceAlert, removePriceAlert, recordVisit,
 } from "./db.js";
@@ -23,6 +21,7 @@ import { recordStats, startStatsWorker, tradeStats, wantStats } from "./signals/
 import { kalshiFor, syncKalshi, wantKalshi } from "./signals/kalshi.js";
 import { alertAfterRefresh, alertFollows, alertPrices } from "./alerts/alerts.js";
 import { botUsername, startTelegramBot, telegramEnabled } from "./alerts/telegram.js";
+import { requireCustomerKey, requireSharedKey } from "./auth.js";
 import { healthStatus } from "./utils/health.js";
 import { memo, missBudget, Busy } from "./utils/fetch.js";
 
@@ -81,7 +80,7 @@ async function refreshAll(): Promise<void> {
   if (refreshing) return; // a slow run must not overlap the next tick
   refreshing = true;
   lastStarted = Date.now();
-  const before = new Set(allSignals().map((s) => `${s.conditionId}::${s.outcome}`)); // to spot new signals for alerts
+  const before = allSignals(); // to spot new signals, and whales who left one, for alerts
   try {
     const closedCache = new Map<string, Promise<ClosedPosition[] | null>>(); // one closed-positions fetch per trader per refresh
     for (const market of MARKETS) {
@@ -132,13 +131,7 @@ app.get("/health", (_req: Request, res: Response) => {
   });
 });
 
-app.use("/api", (req: Request, res: Response, next: NextFunction) => {
-  if (!API_KEY) return next(); // local dev
-  const key = Buffer.from(String(req.headers["x-api-key"] ?? ""));
-  const want = Buffer.from(API_KEY);
-  if (key.length === want.length && timingSafeEqual(key, want)) return next();
-  res.status(401).json({ error: "unauthorized" });
-});
+app.use("/api", requireSharedKey(API_KEY));
 
 // GET /api/signals            → every market, strongest first
 // GET /api/signals?market=X   → one market
@@ -166,65 +159,9 @@ function signalsHandler(req: Request, res: Response) {
 }
 app.get("/api/signals", signalsHandler);
 
-app.get("/api/signals/:conditionId/history", (req: Request, res: Response) => {
-  res.json(getConvictionHistory(req.params.conditionId));
-});
-
-// ─── Watchlist (what monitor.ts polls for Discord alerts) ─────────────────────
-
-// Each entry with the tracked trader's live price, size and open/partial/closed state
-app.get("/api/watchlist", async (_req: Request, res: Response) => {
-  const watchlist = getWatchlist();
-  const byWallet = await fetchPositionsByWallet(watchlist.map((e) => e.wallet));
-  res.json(watchlist.map((entry) => {
-    const positions = byWallet.get(entry.wallet);
-    if (!positions) return { ...entry, currentPrice: null, currentSize: null, state: null };
-    const pos = positions.find((p) => p.conditionId === entry.conditionId && p.outcome === entry.outcome);
-    const currentSize = pos?.size ?? 0;
-    return { ...entry, currentPrice: pos?.curPrice ?? null, currentSize, state: positionState(entry.sizeAtFlag, currentSize) };
-  }));
-});
-
-const WALLET = /^0x[0-9a-fA-F]{40}$/;
-const positive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
-
-app.post("/api/watchlist", (req: Request, res: Response) => {
-  const b = req.body ?? {};
-  if (typeof b.conditionId !== "string" || typeof b.outcome !== "string" || typeof b.wallet !== "string" || !WALLET.test(b.wallet)) {
-    res.status(400).json({ error: "conditionId and outcome must be strings, wallet a 0x address" });
-    return;
-  }
-  // the monitor measures moves against these, so a missing value would alert on every poll
-  if (!positive(b.entryPrice) || !positive(b.sizeAtFlag)) {
-    res.status(400).json({ error: "entryPrice and sizeAtFlag must be numbers above 0" });
-    return;
-  }
-  const added = addToWatchlist({
-    conditionId: b.conditionId,
-    wallet:      b.wallet,
-    outcome:     b.outcome,
-    username:    typeof b.username === "string" ? b.username : null,
-    title:       typeof b.title === "string" ? b.title : null,
-    entryPrice:  b.entryPrice,
-    sizeAtFlag:  b.sizeAtFlag,
-    marketFile:  typeof b.market === "string" ? b.market : "unknown",
-    flaggedAt:   new Date().toISOString(),
-  });
-  res.json({ ok: true, added });
-});
-
-// DELETE /api/watchlist/:conditionId?wallet=0x…&outcome=Yes
-app.delete("/api/watchlist/:conditionId", (req: Request, res: Response) => {
-  const { wallet, outcome } = req.query;
-  if (typeof wallet !== "string" || typeof outcome !== "string") {
-    res.status(400).json({ error: "wallet and outcome query parameters are required" });
-    return;
-  }
-  res.json({ ok: true, removed: removeFromWatchlist(req.params.conditionId, wallet, outcome) });
-});
-
 // ─── Whale moves, analytics, leaderboard ──────────────────────────────────────
 
+const WALLET = /^0x[0-9a-fA-F]{40}$/;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const clamp = (v: unknown, fallback: number, min: number, max: number) => {
   const n = Number(v);
@@ -626,48 +563,8 @@ function botReply(text: string, chatId: number): string {
 
 // ─── Paid API (/v1): each customer's own key, rate limited per key ────────────
 
-const V1_PER_MINUTE = 60;
-// shortcut: in memory, so a restart resets every key's minute; move to SQLite if customers abuse restarts
-const windows = new Map<string, { start: number; count: number }>();
-
-// Per IP, before the key check, so guessing keys is throttled. Counts only failures.
-// shortcut: in memory and single instance; use a shared store if scaled out
-const badKeys = new Map<string, { start: number; count: number }>();
-const BAD_KEYS_PER_MINUTE = 20;
-
 const v1 = express.Router();
-v1.use((req: Request, res: Response, next: NextFunction) => {
-  const ip = req.ip ?? "?", t = Date.now();
-  let b = badKeys.get(ip);
-  if (!b || t - b.start >= 60_000) {
-    if (badKeys.size > 10_000) badKeys.clear(); // bound memory
-    badKeys.set(ip, (b = { start: t, count: 0 }));
-  }
-  if (b.count >= BAD_KEYS_PER_MINUTE) {
-    res.setHeader("Retry-After", String(Math.ceil((b.start + 60_000 - t) / 1000)));
-    res.status(429).json({ error: "too many invalid keys" });
-    return;
-  }
-  const bearer = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ""))?.[1];
-  const key = bearer ?? String(req.headers["x-api-key"] ?? "");
-  const hash = key ? useApiKey(key) : null;
-  if (!hash) {
-    b.count++;
-    res.status(401).json({ error: "missing or invalid API key: send it as 'Authorization: Bearer <key>'" });
-    return;
-  }
-  const now = Date.now();
-  let w = windows.get(hash);
-  if (!w || now - w.start >= 60_000) windows.set(hash, (w = { start: now, count: 0 }));
-  if (++w.count > V1_PER_MINUTE) {
-    res.setHeader("Retry-After", String(Math.ceil((w.start + 60_000 - now) / 1000)));
-    res.status(429).json({ error: `rate limit: ${V1_PER_MINUTE} requests per minute` });
-    return;
-  }
-  res.setHeader("X-RateLimit-Limit", String(V1_PER_MINUTE));
-  res.setHeader("X-RateLimit-Remaining", String(V1_PER_MINUTE - w.count));
-  next();
-});
+v1.use(requireCustomerKey);
 v1.get("/signals", signalsHandler);
 v1.get("/track-record", trackRecordHandler);
 app.use("/v1", v1);
@@ -680,10 +577,6 @@ app.post("/api/waitlist", (req: Request, res: Response) => {
   }
   addToWaitlist(email);
   res.json({ ok: true });
-});
-
-app.get("/api/markets", (_req: Request, res: Response) => {
-  res.json(MARKETS.map((key) => ({ key, label: MARKET_CONFIGS[key].label })));
 });
 
 app.use((_req: Request, res: Response) => { res.status(404).json({ error: "not found" }); });
