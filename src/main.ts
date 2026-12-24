@@ -196,23 +196,27 @@ export function bestScore(closed: ClosedPosition[]): TraderScoreEntry | null {
   return best;
 }
 
-type Holder = Omit<Signal["traders"][number], "avgPrice" | "size"> & { positions: Position[] };
+export type Holder = Omit<Signal["traders"][number], "avgPrice" | "size"> & { positions: Position[] };
+
+// The open bets that can count towards a signal in this category
+function livePositions(positions: Position[], market: MarketKey, now: number): Position[] {
+  // net first, so a hedge's far leg can't slip past the price filter and count on its own
+  return netPositions(positions).filter(
+    (p) =>
+      matchesMarket(p.eventSlug, MARKET_CONFIGS[market].slugPatterns) &&
+      p.curPrice > 0 &&
+      p.curPrice < 0.90 &&
+      p.size > 0 &&
+      !marketEnded(p.endDate, now)
+  );
+}
 
 // Market sides that 3 or more qualified traders hold, strongest first
 export function buildSignals(holders: Holder[], market: MarketKey, now = Date.now()): Signal[] {
   const conviction: Record<string, Omit<Signal, "convictionScore">> = {};
 
   for (const { positions, ...trader } of holders) {
-    // net first, so a hedge's far leg can't slip past the price filter and count on its own
-    const live = netPositions(positions).filter(
-      (p) =>
-        matchesMarket(p.eventSlug, MARKET_CONFIGS[market].slugPatterns) &&
-        p.curPrice > 0 &&
-        p.curPrice < 0.90 &&
-        p.size > 0 &&
-        !marketEnded(p.endDate, now)
-    );
-    for (const pos of live) {
+    for (const pos of livePositions(positions, market, now)) {
       const signal = (conviction[`${pos.conditionId}::${pos.outcome}`] ??= {
         conditionId: pos.conditionId,
         title:       pos.title ?? pos.eventSlug ?? "Unknown",
@@ -243,13 +247,65 @@ export function buildSignals(holders: Holder[], market: MarketKey, now = Date.no
     .sort((a, b) => b.convictionScore - a.convictionScore);
 }
 
+// Swaps in the reloaded positions (by wallet). Everyone else keeps theirs, at the newest price seen for that side.
+export function updateHolders(holders: Holder[], fresh: Map<string, Position[]>, market: MarketKey, now = Date.now()): Holder[] {
+  const prices = new Map([...fresh.values()].flat().filter((p) => p.asset).map((p) => [p.asset, p.curPrice]));
+  return holders.map((h) => {
+    const reloaded = fresh.get(h.wallet);
+    return {
+      ...h,
+      positions: reloaded
+        ? livePositions(reloaded, market, now)
+        : h.positions.map((p) => ({ ...p, curPrice: prices.get(p.asset) ?? p.curPrice })),
+    };
+  });
+}
+
+// Longer than the gap between checks, so a missed check or a position that shows up late is still caught
+const RECHECK_WINDOW_S = 15 * 60;
+
+// Between full refreshes: look at every scored trader's latest trades, and reload the positions of those who just traded
+export async function recheck(
+  holders: Map<MarketKey, Holder[]>,
+  before: Signal[]
+): Promise<Map<MarketKey, { signals: Signal[]; holders: Holder[] }>> {
+  const traders = new Map<string, { username: string | null; market: MarketKey }>();
+  for (const [market, list] of holders) {
+    for (const h of list) if (!traders.has(h.wallet)) traders.set(h.wallet, { username: h.username, market });
+  }
+  const trades = await batchedPromiseAll([...traders.keys()], async (wallet) => ({ wallet, trades: await fetchTrades(wallet).catch(() => null) }), 5, 300);
+  const failed = trades.filter((t) => t.trades === null).length;
+  if (failed > trades.length / 2) throw new Error(`${failed}/${trades.length} trade fetches failed`);
+
+  const since = Date.now() / 1000 - RECHECK_WINDOW_S;
+  const active = trades.filter((t) => t.trades?.some((x) => x.ts >= since)).map((t) => t.wallet);
+  const fresh = new Map<string, Position[]>();
+  await batchedPromiseAll(active, async (wallet) => {
+    const positions = await fetchPositions(wallet).catch(() => null); // on failure keep what we had
+    if (positions) fresh.set(wallet, positions);
+  }, 5, 300);
+
+  saveMoves(trades.flatMap((t) => (t.trades ?? []).map((x) => ({ ...x, usd: x.size * x.price, ...traders.get(t.wallet)! }))));
+  const known = new Set(before.map((s) => `${s.conditionId}::${s.outcome}`));
+  const out = new Map<MarketKey, { signals: Signal[]; holders: Holder[] }>();
+  for (const [market, list] of holders) {
+    const updated = updateHolders(list, fresh, market);
+    const signals = buildSignals(updated, market);
+    // record when a signal first appeared; the full refresh snapshots the rest
+    saveConvictionSnapshots(signals.filter((s) => !known.has(`${s.conditionId}::${s.outcome}`)), market);
+    out.set(market, { signals, holders: updated });
+  }
+  console.log(`[check] ${traders.size} traders, ${active.length} traded, ${fresh.size} reloaded`);
+  return out;
+}
+
 // closedCache: pass one Map across a refresh so markets sharing a leaderboard (elections, politics)
 // fetch each trader's closed positions once
 export async function runPipeline(
   market: MarketKey,
   limit: number,
   closedCache = new Map<string, Promise<ClosedPosition[] | null>>()
-): Promise<Signal[]> {
+): Promise<{ signals: Signal[]; holders: Holder[] }> {
   const config = MARKET_CONFIGS[market];
 
   console.log("╔════════════════════════════════════════════════╗");
@@ -327,7 +383,7 @@ export async function runPipeline(
         accuracy:       parseFloat((score.accuracy * 100).toFixed(1)),
         compositeScore: parseFloat(score.composite.toFixed(4)),
         pnl:            trader.pnl,
-        positions,
+        positions:      livePositions(positions, market, Date.now()), // the server keeps these in memory until the next refresh
       };
     },
     5,
@@ -376,7 +432,7 @@ export async function runPipeline(
   }
   console.log(`\n✓ Conviction saved: ${convictionPath}`);
 
-  return hotMarkets;
+  return { signals: hotMarkets, holders };
 }
 
 // CLI entry — skipped when server.ts imports this module

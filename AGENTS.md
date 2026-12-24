@@ -25,7 +25,7 @@ npm test
 | Path | What it does |
 | - | - |
 | `src/server.ts` | Every route, the refresh timer, caches |
-| `src/main.ts` | The pipeline: score traders, net positions, build signals; category settings in `MARKET_CONFIGS` |
+| `src/main.ts` | The pipeline: score traders, net positions, build signals; the 5-minute `recheck`; category settings in `MARKET_CONFIGS` |
 | `src/db.ts` | SQLite schema and all queries |
 | `src/polymarket/` | Polymarket calls: positions, leaderboard |
 | `src/signals/` | Win rates, track record |

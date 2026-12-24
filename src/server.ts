@@ -3,7 +3,7 @@ import express, { type Request, type Response, type NextFunction } from "express
 import { createServer } from "http";
 import { readFileSync, statSync } from "fs";
 import { join } from "path";
-import { runPipeline, MARKET_CONFIGS, type MarketKey, type Signal } from "./main.js";
+import { runPipeline, recheck, MARKET_CONFIGS, type Holder, type MarketKey, type Signal } from "./main.js";
 import {
   fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, fetchMarketQuote, fetchPortfolioValue, type ClosedPosition,
 } from "./polymarket/positions.js";
@@ -27,6 +27,7 @@ import { memo, missBudget, Busy } from "./utils/fetch.js";
 const PORT            = Number(process.env.PORT ?? 8080);
 const API_KEY         = process.env.API_KEY ?? "";
 const REFRESH_MINUTES = Number(process.env.REFRESH_MINUTES ?? 30);
+const CHECK_MINUTES   = 5; // between refreshes, reload only the traders who just traded
 const TRADER_LIMIT    = Number(process.env.TRADER_LIMIT ?? 100);
 const MARKETS         = Object.keys(MARKET_CONFIGS) as MarketKey[];
 
@@ -73,8 +74,36 @@ function rebuild(): void {
 }
 rebuild();
 
-let refreshing = false;
+const holders = new Map<MarketKey, Holder[]>(); // each category's scored traders and their open bets, from the last refresh
+
+let refreshing = false; // a full refresh or a quick check: only one at a time
 let lastStarted = 0;
+let lastChecked = 0;
+
+// exits: sells from the hour before this run began (moves include each whale's last 50 trades, old ones too)
+const sendAlerts = (before: Signal[], startedMs: number) =>
+  alertAfterRefresh(before, allSignals(), getMoves(Math.floor(startedMs / 1000) - 3600, 0, 5000))
+    .catch((e) => console.error("[alerts] refresh alerts failed:", (e as Error).message));
+
+async function checkTrades(): Promise<void> {
+  if (refreshing || !holders.size) return;
+  refreshing = true;
+  lastChecked = Date.now();
+  const before = allSignals();
+  try {
+    for (const [market, r] of await recheck(holders, before)) {
+      holders.set(market, r.holders);
+      latest.set(market, { updatedAt: new Date().toISOString(), signals: r.signals });
+    }
+    rebuild();
+    void sendAlerts(before, lastChecked);
+  } catch (e) {
+    console.error("[check] failed, keeping previous signals:", (e as Error).message);
+  } finally {
+    refreshing = false;
+  }
+}
+
 async function refreshAll(): Promise<void> {
   if (refreshing) return; // a slow run must not overlap the next tick
   refreshing = true;
@@ -84,8 +113,9 @@ async function refreshAll(): Promise<void> {
     const closedCache = new Map<string, Promise<ClosedPosition[] | null>>(); // one closed-positions fetch per trader per refresh
     for (const market of MARKETS) {
       try {
-        const signals = await runPipeline(market, TRADER_LIMIT, closedCache);
-        latest.set(market, { updatedAt: new Date().toISOString(), signals });
+        const run = await runPipeline(market, TRADER_LIMIT, closedCache);
+        holders.set(market, run.holders);
+        latest.set(market, { updatedAt: new Date().toISOString(), signals: run.signals });
         rebuild();
       } catch (e) {
         console.error(`[refresh] ${market} failed, keeping previous signals:`, (e as Error).message);
@@ -103,12 +133,11 @@ async function refreshAll(): Promise<void> {
     } catch (e) {
       console.error("[track-record] resolution check failed:", (e as Error).message);
     }
-    // exits: sells from the hour before this refresh began (moves include each whale's last 50 trades, old ones too)
-    alertAfterRefresh(before, allSignals(), getMoves(Math.floor(lastStarted / 1000) - 3600, 0, 5000))
-      .catch((e) => console.error("[alerts] refresh alerts failed:", (e as Error).message));
+    void sendAlerts(before, lastStarted);
   } catch (e) {
     console.error("[refresh] run failed:", (e as Error).message); // must not crash the server; next tick retries
   } finally {
+    lastChecked = Date.now();
     refreshing = false;
   }
 }
@@ -350,7 +379,13 @@ app.post("/api/alerts/link", async (req: Request, res: Response) => {
 app.post("/api/alerts/settings", (req: Request, res: Response) => {
   const userId = userIdOf(req, res);
   if (!userId) return;
-  setAlertSettings(userId, req.body?.newSignals === true, req.body?.exits === true);
+  const { newSignals, exits, minScore, muted } = req.body ?? {};
+  setAlertSettings(userId, {
+    newSignals: newSignals === true,
+    exits: exits === true,
+    minScore: clamp(minScore, 2, 0, 10),
+    muted: MARKETS.filter((m) => Array.isArray(muted) && muted.includes(m)),
+  });
   res.json(getAlertSettings(userId));
 });
 
@@ -550,7 +585,7 @@ process.on("unhandledRejection", (e) => console.error("[unhandled]", e));
 
 // Without a key (local development) only this machine can connect
 const server = createServer(app).listen({ port: PORT, host: API_KEY ? undefined : "127.0.0.1" }, () => {
-  console.log(`Signals API on :${PORT} — refresh every ${REFRESH_MINUTES} min, auth ${API_KEY ? "on" : "OFF (dev)"}`);
+  console.log(`Signals API on :${PORT} — refresh every ${REFRESH_MINUTES} min, trades every ${CHECK_MINUTES}, auth ${API_KEY ? "on" : "OFF (dev)"}`);
   refreshAll();
   startStatsWorker();
   startTelegramBot(botReply);
@@ -560,6 +595,7 @@ const server = createServer(app).listen({ port: PORT, host: API_KEY ? undefined 
   // counting while the machine sleeps, which left data a day stale on a laptop.
   setInterval(() => {
     if (Date.now() - lastStarted >= REFRESH_MINUTES * 60_000) refreshAll();
+    else if (Date.now() - lastChecked >= CHECK_MINUTES * 60_000) void checkTrades();
   }, 60_000);
 });
 

@@ -88,7 +88,9 @@ db.exec(`
     chat_id     INTEGER NOT NULL,
     linked_at   TEXT NOT NULL,
     new_signals INTEGER NOT NULL DEFAULT 1,
-    exits       INTEGER NOT NULL DEFAULT 1
+    exits       INTEGER NOT NULL DEFAULT 1,
+    min_score   REAL    NOT NULL DEFAULT 2, -- new signals: only at this conviction score or more
+    muted       TEXT    NOT NULL DEFAULT '' -- new signals: categories turned off, comma-separated
   );
 
   -- One-time codes behind the t.me/<bot>?start=<code> link on the account page
@@ -353,14 +355,15 @@ export function redeemLinkCode(code: string, chatId: number): string | null {
   return row.userId;
 }
 
-export interface AlertUser { userId: string; chatId: number; newSignals: boolean; exits: boolean }
+export interface AlertSettings { newSignals: boolean; exits: boolean; minScore: number; muted: string[] }
+export interface AlertUser extends AlertSettings { userId: string; chatId: number }
 export interface Follow { userId: string; wallet: string; minUsd: number }
 
 export function getAlertUsers(): AlertUser[] {
   return (db.prepare(`
-    SELECT user_id AS userId, chat_id AS chatId, new_signals AS newSignals, exits FROM telegram_links
-  `).all() as { userId: string; chatId: number; newSignals: number; exits: number }[])
-    .map((r) => ({ ...r, newSignals: !!r.newSignals, exits: !!r.exits }));
+    SELECT user_id AS userId, chat_id AS chatId, new_signals AS newSignals, exits, min_score AS minScore, muted FROM telegram_links
+  `).all() as { userId: string; chatId: number; newSignals: number; exits: number; minScore: number; muted: string }[])
+    .map((r) => ({ ...r, newSignals: !!r.newSignals, exits: !!r.exits, muted: r.muted ? r.muted.split(",") : [] }));
 }
 
 export function getAlertSettings(userId: string) {
@@ -369,12 +372,15 @@ export function getAlertSettings(userId: string) {
     linked: !!link,
     newSignals: link?.newSignals ?? true,
     exits: link?.exits ?? true,
+    minScore: link?.minScore ?? 2,
+    muted: link?.muted ?? [],
     follows: getFollows(userId).map(({ wallet, minUsd }) => ({ wallet, minUsd })),
   };
 }
 
-export function setAlertSettings(userId: string, newSignals: boolean, exits: boolean): void {
-  db.prepare("UPDATE telegram_links SET new_signals = ?, exits = ? WHERE user_id = ?").run(+newSignals, +exits, userId);
+export function setAlertSettings(userId: string, s: AlertSettings): void {
+  db.prepare("UPDATE telegram_links SET new_signals = ?, exits = ?, min_score = ?, muted = ? WHERE user_id = ?")
+    .run(+s.newSignals, +s.exits, s.minScore, s.muted.join(","), userId);
 }
 
 // Follows stay, so linking again (or resubscribing) brings them back

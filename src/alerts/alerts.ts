@@ -1,5 +1,5 @@
 import { fetchMarketQuote, fetchTrades, type Trade } from "../polymarket/positions.js";
-import { claimAlert, getAlertUsers, getFollows, getPriceAlerts, removePriceAlert, unlinkTelegram, type AlertUser, type Move, type PriceAlert } from "../db.js";
+import { claimAlert, getAlertUsers, getFollows, getPriceAlerts, removePriceAlert, unlinkTelegram, type AlertSettings, type AlertUser, type Move, type PriceAlert } from "../db.js";
 import { escapeHtml, sendTelegram, telegramEnabled } from "./telegram.js";
 import { batchedPromiseAll } from "../utils/fetch.js";
 
@@ -9,7 +9,7 @@ import { batchedPromiseAll } from "../utils/fetch.js";
 export interface AlertEvent { key: string; line: string }
 
 interface SignalLike {
-  conditionId: string; outcome: string; title: string; curPrice: number;
+  conditionId: string; outcome: string; title: string; curPrice: number; market: string; convictionScore: number;
   traders: { wallet: string; username: string | null }[];
 }
 
@@ -27,6 +27,10 @@ function market(conditionId: string, outcome: string, title: string | null): str
   const text = escapeHtml(title ?? conditionId.slice(0, 12));
   return SITE && /^0x[0-9a-fA-F]+$/.test(conditionId) ? `<a href="${SITE}/markets/${conditionId}?outcome=${encodeURIComponent(outcome)}">${text}</a>` : text;
 }
+
+// A user's own filter, by category and strength
+export const wanted = (user: Pick<AlertSettings, "minScore" | "muted">) => (s: SignalLike) =>
+  s.convictionScore >= user.minScore && !user.muted.includes(s.market);
 
 // Signals in the feed now that weren't before this refresh
 export function signalEvents(before: Set<string>, now: SignalLike[]): AlertEvent[] {
@@ -101,10 +105,12 @@ export async function retryUnsent(): Promise<void> {
 // After a refresh: new signals (unless the feed was empty, i.e. a cold start) and whale exits since it began
 export async function alertAfterRefresh(before: SignalLike[], signals: SignalLike[], moves: Move[]): Promise<void> {
   if (!telegramEnabled) return;
-  const newSignals = before.length ? signalEvents(new Set(before.map(keyOf)), signals) : [];
   const exits = exitEvents(moves, [...before, ...signals]);
   for (const user of getAlertUsers()) {
-    await deliver(user, [...(user.newSignals ? newSignals : []), ...(user.exits ? exits : [])]);
+    // both sides are filtered, so a signal that grows strong enough for this user counts as new to them
+    const newSignals = user.newSignals && before.length
+      ? signalEvents(new Set(before.filter(wanted(user)).map(keyOf)), signals.filter(wanted(user))) : [];
+    await deliver(user, [...newSignals, ...(user.exits ? exits : [])]);
   }
 }
 

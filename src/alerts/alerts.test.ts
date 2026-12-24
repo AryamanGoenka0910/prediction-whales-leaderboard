@@ -6,11 +6,11 @@ const dir = "/tmp/pw-test-alerts-" + process.pid;
 mkdirSync(dir, { recursive: true });
 process.env.DATA_DIR = dir; // before db.ts loads, so the real tracker.db is never touched
 process.env.TELEGRAM_BOT_TOKEN = "test"; // fetch is stubbed where it would be used
-const { deliver, retryUnsent, signalEvents, exitEvents, followEvents, formatMessage, priceHit } = await import("./alerts.js");
+const { deliver, retryUnsent, signalEvents, exitEvents, followEvents, formatMessage, priceHit, wanted } = await import("./alerts.js");
 const db = await import("../db.js");
 
 const sig = (conditionId: string, outcome: string, wallets: string[]) => ({
-  conditionId, outcome, title: `Will <${conditionId}> happen?`, curPrice: 0.42,
+  conditionId, outcome, title: `Will <${conditionId}> happen?`, curPrice: 0.42, market: "crypto", convictionScore: 2,
   traders: wallets.map((wallet) => ({ wallet, username: null })),
 });
 const move = (over: Partial<import("../db.js").Move>): import("../db.js").Move => ({
@@ -23,6 +23,14 @@ test("signalEvents: only signals missing from the previous feed; titles are HTML
   assert.equal(events.length, 1);
   assert.equal(events[0].key, "signal:c2::No");
   assert.ok(events[0].line.includes("&lt;c2&gt;") && !events[0].line.includes("<c2>"));
+});
+
+test("wanted: only the user's categories and strength; a signal that grows past the floor is new to them", () => {
+  const weak = { ...sig("c1", "Yes", []), convictionScore: 1.9 }, strong = { ...weak, convictionScore: 2 };
+  const mine = wanted({ minScore: 2, muted: ["sports"] });
+  assert.deepEqual([mine(weak), mine(strong), mine({ ...strong, market: "sports" })], [false, true, false]);
+  const before = new Set([weak].filter(mine).map((s) => `${s.conditionId}::${s.outcome}`));
+  assert.equal(signalEvents(before, [strong].filter(mine)).length, 1);
 });
 
 test("exitEvents: a signal's own whales selling that side, $500 or more", () => {
@@ -55,9 +63,9 @@ test("linking: a code works once, keeps settings on relink; alerts are claimed o
   const code = db.createLinkCode(user);
   assert.equal(db.redeemLinkCode(code, 111), user);
   assert.equal(db.redeemLinkCode(code, 111), null);
-  db.setAlertSettings(user, false, true);
+  db.setAlertSettings(user, { newSignals: false, exits: true, minScore: 3, muted: ["sports", "crypto"] });
   assert.equal(db.redeemLinkCode(db.createLinkCode(user), 222), user);
-  assert.deepEqual(db.getAlertUsers().find((u) => u.userId === user), { userId: user, chatId: 222, newSignals: false, exits: true });
+  assert.deepEqual(db.getAlertUsers().find((u) => u.userId === user), { userId: user, chatId: 222, newSignals: false, exits: true, minScore: 3, muted: ["sports", "crypto"] });
 
   assert.ok(db.addFollow(user, "0xabc", 500));
   assert.deepEqual(db.getFollows().map((f) => f.wallet), ["0xabc"]);

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 process.env.DATA_DIR = "/tmp/pw-test-main-" + process.pid; // main.ts imports db.ts, which opens its file on import
-const { matchesMarket, calculateTraderScore, buildSignals, MARKET_CONFIGS } = await import("./main.js");
+const { matchesMarket, calculateTraderScore, buildSignals, recheck, MARKET_CONFIGS } = await import("./main.js");
 
 test("market keywords match whole slug words only", () => {
   const crypto = MARKET_CONFIGS.crypto.slugPatterns;
@@ -62,4 +62,39 @@ test("buildSignals: 3 traders on one side, through game night, not after", () =>
   assert.equal(count([...three.slice(1), holder("d", { outcome: "Jazz" })]), 0); // nor is a split
   assert.equal(count(["a", "b", "c"].map((w) => holder(w, { curPrice: 0.95 }))), 0);
   assert.equal(count(["a", "b", "c"].map((w) => holder(w, { size: 100 }))), 0);  // $150 in all
+});
+
+test("recheck: a trader who just bought in completes a signal; a failed or quiet trader keeps their positions", async () => {
+  const raw = (wallet: string, price: number) => ({
+    proxy_wallet: wallet, token_id: "t1", condition_id: "c1", current_size: 1000, avg_price: 0.4, current_price: price,
+    outcome: "Yes", title: "Bitcoin?", event_slug: "bitcoin-up", end_date: null,
+  });
+  const held = { proxyWallet: "", asset: "t1", conditionId: "c1", size: 1000, avgPrice: 0.4, curPrice: 0.5, initialValue: 0, currentValue: 0,
+    cashPnl: 0, percentPnl: 0, realizedPnl: 0, outcome: "Yes", title: "Bitcoin?", slug: null, eventSlug: "bitcoin-up", endDate: null, icon: null, redeemable: false };
+  const holder = (wallet: string, positions: typeof held[]) => ({ rank: 1, wallet, username: null, accuracy: 60, compositeScore: 0.7, pnl: 1, positions });
+  const holders = new Map([["crypto" as const, [holder("quiet", [held]), holder("broken", [held]), holder("buyer", [])]]]);
+
+  const now = Math.floor(Date.now() / 1000), asked: string[] = [], realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input), wallet = url.searchParams.get("user")!;
+    if (url.pathname.endsWith("/trades")) {
+      const ts = wallet === "quiet" ? now - 3600 : now - 60;
+      return Response.json({ data: [{ transaction_hash: `x${wallet}`, condition_id: "c1", outcome: "Yes", side: "BUY", size: 1000, price: 0.6, timestamp: ts }] });
+    }
+    asked.push(wallet);
+    return wallet === "broken" ? new Response("", { status: 500 }) : Response.json({ data: [raw(wallet, 0.6)] });
+  }) as typeof fetch;
+  try {
+    const { signals, holders: after } = (await recheck(holders, [])).get("crypto")!;
+    assert.ok(!asked.includes("quiet") && asked.includes("buyer"));
+    assert.deepEqual([signals.length, signals[0].traders.length, signals[0].curPrice], [1, 3, 0.6]); // everyone at the newest price
+    assert.equal(after.length, 3);
+    const { getTrackedSignals, getMoves } = await import("./db.js");
+    assert.equal(getTrackedSignals().find((s) => s.conditionId === "c1")?.firstPrice, 0.6);
+    assert.equal(getMoves(0, 0, 10).length, 3);
+    globalThis.fetch = (async () => new Response("", { status: 404 })) as typeof fetch; // nothing new: same signal, no second "first seen"
+    assert.equal((await recheck(new Map([["crypto", after]]), signals)).get("crypto")!.signals.length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

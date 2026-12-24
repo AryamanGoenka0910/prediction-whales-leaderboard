@@ -30,7 +30,8 @@ npm start -- --market=mentions --limit=100
 
 ### Run the signals API (production backend)
 
-Refreshes every market on a timer and serves the latest signals as JSON.
+Refreshes every market on a timer (`REFRESH_MINUTES`, 30) and serves the latest signals as JSON. Between refreshes it checks
+every scored trader's latest trades every 5 minutes and reloads the positions of those who just traded.
 
 ```bash
 API_KEY=some-long-secret npm run serve
