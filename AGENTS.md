@@ -46,6 +46,7 @@ npm test
 
 ## Rules
 
+- Never use Polymarket US (polymarketexchange.com) data: its agreement bars redistribution. No public API or raw data export.
 - `/api/*` is for the website's server and needs `x-api-key`. Validate everything that comes from a request.
 - If a response shape changes, update the types in `../prediction-whales/lib/signals.ts` in the same piece of work.
 - Never commit, print or log secrets. `.env` and `data/` stay out of git; `data/` holds user emails.
