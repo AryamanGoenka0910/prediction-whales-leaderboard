@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Signals API for Prediction Whales: Express + SQLite, TypeScript run with `tsx`. It scores top Polymarket traders and
+Signals API for Prediction Whale: Express + SQLite, TypeScript run with `tsx`. It scores top Polymarket traders and
 flags markets where 3 or more of them hold the same side. The website is the sibling repo `../prediction-whales`.
 Routes, settings and deployment are in `README.md` and `.env.example`.
 
