@@ -83,6 +83,7 @@ export function summarize(rows: TrackedSignal[]) {
   const markets = [...new Set(rows.map((s) => s.market))];
   const band = (s: TrackedSignal) => BANDS.find(([, min]) => s.firstScore >= min)![0];
   return {
+    since: rows.at(-1)?.firstAt ?? null, // rows are newest first
     overall: performance("All signals", rows),
     byMarket: markets.map((m) => performance(m, rows.filter((s) => s.market === m))),
     byBand: BANDS.map(([name]) => performance(name, rows.filter((s) => band(s) === name))).filter((p) => p.signals > 0),

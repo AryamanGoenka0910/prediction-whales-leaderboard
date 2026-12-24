@@ -20,8 +20,9 @@ test("summarize counts hit rate on resolved signals only", () => {
   const s = summarize([
     row({ finalPrice: 1 }),
     row({ finalPrice: 0, market: "sports", firstScore: 4.2 }),
-    row({}),
+    row({ firstAt: "2025-12-01" }),
   ]);
+  assert.equal(s.since, "2025-12-01");
   assert.equal(s.overall.signals, 3);
   assert.equal(s.overall.resolved, 2);
   assert.equal(s.overall.hitRate, 0.5);
