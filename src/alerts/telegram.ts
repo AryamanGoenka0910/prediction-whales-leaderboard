@@ -1,6 +1,8 @@
 // Telegram Bot API: sending alerts, and the bot's own chat (/start <code> links an account, /stop unlinks).
 // Long polling, so it needs no public URL. Only one process may poll a bot token: a second one gets 409.
 
+import { withDeadline } from "../utils/fetch.js";
+
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? "";
 export const telegramEnabled = !!TOKEN;
 
@@ -12,19 +14,22 @@ class TelegramError extends Error {
 
 // The token is part of the URL, so errors are rebuilt without it rather than passed on
 async function call<T>(method: string, body: object = {}, timeoutMs = 15_000): Promise<T> {
-  let res: Response;
+  let status: number;
+  let json: { ok?: boolean; result?: T; description?: string };
   try {
-    res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
+    [status, json] = await withDeadline(timeoutMs, async (signal) => {
+      const res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      });
+      return [res.status, await res.json().catch(() => ({}))];
     });
   } catch (e) {
     throw new Error(`Telegram ${method} failed: ${(e as Error).name}`);
   }
-  const json = (await res.json().catch(() => ({}))) as { ok?: boolean; result?: T; description?: string };
-  if (!json.ok) throw new TelegramError(res.status, json.description ?? "error");
+  if (!json.ok) throw new TelegramError(status, json.description ?? "error");
   return json.result as T;
 }
 

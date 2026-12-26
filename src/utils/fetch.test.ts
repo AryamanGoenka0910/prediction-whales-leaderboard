@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchPaged } from "./fetch.js";
+import { fetchPaged, withDeadline } from "./fetch.js";
 
 test("fetchPaged follows cursors and stops at max", async () => {
   const urls: string[] = [];
@@ -30,4 +30,15 @@ test("memo caches per key and stops loading new keys once the minute's budget is
   await assert.rejects(cache("new", load), Busy); // budget spent, nothing stale to serve
   assert.equal(await cache("k28", load), 30);      // cached keys still served
   assert.equal(loads, 30);
+});
+
+test("withDeadline: gives up on a call that never settles, even when aborted", async () => {
+  let aborted = false;
+  await assert.rejects(withDeadline(20, (signal) => {
+    signal.addEventListener("abort", () => { aborted = true; });
+    return new Promise(() => {});
+  }), /no answer in 0.02s/);
+  assert.ok(aborted);
+  assert.equal(await withDeadline(1000, async () => 7), 7);
+  await assert.rejects(withDeadline(1000, async () => { throw new Error("HTTP 500"); }), /HTTP 500/);
 });

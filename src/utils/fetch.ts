@@ -3,6 +3,20 @@ export interface RetryOptions {
   initialDelayMs?: number;
 }
 
+// Always settles within ms. Aborting isn't enough: a reply cut off while the machine slept once never settled,
+// aborted or not, and the refresh waiting on it blocked every later one.
+export function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`no answer in ${ms / 1000}s`));
+      controller.abort();
+    }, ms);
+  });
+  return Promise.race([run(controller.signal), late]).finally(() => clearTimeout(timer));
+}
+
 export async function fetchWithRetry<T>(
   url: string,
   options: RetryOptions = {}
@@ -11,20 +25,19 @@ export async function fetchWithRetry<T>(
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const res = await fetch(url, {
-        headers: { "User-Agent": "mentions-leaderboard/1.0" },
-        signal: AbortSignal.timeout(20_000), // a hung call must not stall the whole refresh
+      return await withDeadline(20_000, async (signal) => {
+        const res = await fetch(url, { headers: { "User-Agent": "mentions-leaderboard/1.0" }, signal });
+
+        if (res.status === 404) {
+          return null as T;
+        }
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}: ${res.statusText} — ${url}`);
+        }
+
+        return (await res.json()) as T;
       });
-
-      if (res.status === 404) {
-        return null as T;
-      }
-
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}: ${res.statusText} — ${url}`);
-      }
-
-      return (await res.json()) as T;
     } catch (err) {
       if (attempt === retries) throw err;
       const delay = initialDelayMs * 2 ** attempt;
