@@ -50,7 +50,6 @@ The server refuses to start without `API_KEY`. For local runs with no auth: `NOD
 | `GET /api/analytics?hours=` | Money in and out per market and category, hourly flow, activity by weekday and hour |
 | `GET /api/leaderboard?period=&category=&sort=` | Polymarket leaderboard: `day\|week\|month\|all`, `overall` or a market key, `pnl\|volume`, with false profits removed (`src/polymarket/leaderboard.ts`); each row has our `score` (null if unscored) |
 | `GET /api/track-record` | Every signal ever flagged with its return since, plus hit rate by market and conviction band |
-| `POST /api/waitlist` | Save an email for the Pro launch: `{email}` |
 
 Every `/api` route needs the `x-api-key` header. Keep the key on the website's server
 (a Next.js server component or route handler) so browsers never call this API directly.

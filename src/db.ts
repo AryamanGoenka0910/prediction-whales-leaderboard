@@ -77,11 +77,6 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_moves_ts ON whale_moves(ts);
   CREATE INDEX IF NOT EXISTS idx_moves_condition ON whale_moves(condition_id, ts);
 
-  CREATE TABLE IF NOT EXISTS waitlist (
-    email      TEXT PRIMARY KEY,
-    created_at TEXT NOT NULL
-  );
-
   -- Telegram alerts for Pro users (user_id = the website's user id; the website decides who is Pro)
   CREATE TABLE IF NOT EXISTS telegram_links (
     user_id     TEXT PRIMARY KEY,
@@ -319,12 +314,6 @@ export function getPriceHistory(sinceIso: string): Map<string, number[]> {
     list.push(r.p);
   }
   return out;
-}
-
-// ─── Waitlist ─────────────────────────────────────────────────────────────────
-
-export function addToWaitlist(email: string): void {
-  db.prepare("INSERT OR IGNORE INTO waitlist (email, created_at) VALUES (?,?)").run(email, new Date().toISOString());
 }
 
 // ─── Telegram alerts ──────────────────────────────────────────────────────────

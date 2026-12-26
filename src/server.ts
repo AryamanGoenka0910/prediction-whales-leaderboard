@@ -8,7 +8,7 @@ import {
   fetchPositions, fetchTrades, fetchTraderStats, fetchMarketDetail, fetchMarketQuote, fetchPortfolioValue, type ClosedPosition,
 } from "./polymarket/positions.js";
 import {
-  DATA_DIR, getTrackedSignals, addToWaitlist,
+  DATA_DIR, getTrackedSignals,
   getMoves, getFlows, getFlowByCategory, getFlowByHour, getActivityGrid, getPriceHistory,
   getMovesForCondition, getTraderCountsSince, deleteUserData,
   createLinkCode, redeemLinkCode, getAlertSettings, setAlertSettings, unlinkTelegram, addFollow, removeFollow, MAX_FOLLOWS,
@@ -563,16 +563,6 @@ function botReply(text: string, chatId: number): string {
   }
   return `I send Pro alerts from ${site}. To connect, open your account page there and press Connect Telegram. /stop turns alerts off.`;
 }
-
-app.post("/api/waitlist", (req: Request, res: Response) => {
-  const email = String(req.body?.email ?? "").trim().toLowerCase();
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    res.status(400).json({ error: "invalid email" });
-    return;
-  }
-  addToWaitlist(email);
-  res.json({ ok: true });
-});
 
 app.use((_req: Request, res: Response) => { res.status(404).json({ error: "not found" }); });
 
